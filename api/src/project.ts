@@ -22,8 +22,8 @@ const allowed = {
   salesZone: ['france', 'europe', 'north-america', 'asia', 'other'],
   market: ['agro', 'perfume', 'beauty', 'home', 'other'],
   positioning: ['entry', 'mid', 'premium'],
-  projectStage: ['idea', 'development', 'testing', 'ready', 'launched', 'unknown'],
-  launchTiming: ['under-6-months', '6-12-months', '1-2-years', 'over-2-years', 'unknown'],
+  projectStage: ['idea', 'research-development', 'testing', 'validation', 'industrialisation', 'unknown'],
+  launchTiming: ['under-3-months', '3-6-months', '6-12-months', 'over-12-months', 'unknown'],
 } as const;
 
 const labels: Record<string, Record<string, string>> = {
@@ -37,13 +37,13 @@ const labels: Record<string, Record<string, string>> = {
   },
   positioning: { entry: 'Entrée de gamme', mid: 'Milieu de gamme', premium: 'Premium' },
   projectStage: {
-    idea: 'Idée en cours de définition', development: 'Développement du produit',
-    testing: 'Prototype ou tests', ready: 'Prêt à être lancé',
-    launched: 'Produit déjà lancé', unknown: 'Pas encore défini',
+    idea: 'Idée en cours de définition', 'research-development': 'Recherche et développement',
+    testing: 'Prototype ou tests', validation: 'Validation',
+    industrialisation: 'Industrialisation', unknown: 'Pas encore défini',
   },
   launchTiming: {
-    'under-6-months': 'Dans moins de 6 mois', '6-12-months': 'Dans 6 à 12 mois',
-    '1-2-years': 'Dans 1 à 2 ans', 'over-2-years': 'Dans plus de 2 ans',
+    'under-3-months': 'Dans moins de 3 mois', '3-6-months': 'Dans 3 à 6 mois',
+    '6-12-months': 'Dans 6 à 12 mois', 'over-12-months': 'Dans plus de 12 mois',
     unknown: 'Date pas encore définie',
   },
 };
@@ -96,7 +96,7 @@ export function parseProject(body: unknown): ParseResult {
     else fields.push(key);
   }
 
-  // The scoring service still uses legacy volume bands; unknown volume gets the neutral band.
+  // La catégorie historique reste enregistrée pour les projets existants.
   choices.quantity =
     annualVolumeKg == null ? 'medium' :
       annualVolumeKg <= LOW_VOLUME_MAX_KG ? 'small' :

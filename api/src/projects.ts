@@ -3,8 +3,9 @@ import { Router } from 'express';
 import type pg from 'pg';
 import { parseProject } from './project.js';
 import type { Scorer } from './scoring.js';
+import { MIN_ACCEPTED_SCORE, retryProject } from './evaluationRetry.js';
 
-export const MIN_ACCEPTED_SCORE = 65;
+export { MIN_ACCEPTED_SCORE } from './evaluationRetry.js';
 
 const limitWindowMs = 15 * 60 * 1000;
 const maxCreations = 20;
@@ -17,6 +18,7 @@ const hash = (token: string) =>
 export function projectsRouter(db: pg.Pool, score: Scorer, demoMode = false): Router {
   const router = Router();
   const attempts = new Map<string, { count: number; expires: number }>();
+  const retryAttempts = new Map<string, { count: number; expires: number }>();
 
   router.use('/projects', (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -77,10 +79,11 @@ export function projectsRouter(db: pg.Pool, score: Scorer, demoMode = false): Ro
       `INSERT INTO projects (access_token_hash, full_name, company, role, email,
          sales_zone, market, product_type, quantity, positioning, budget_per_kg,
          annual_volume_kg, project_stage, launch_timing, worked_with_givaudan,
-         description, status, score, decision_reason, decided_at)
+         description, status, score, decision_reason, decided_at, evaluation_retry_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
          $15, $16, $17, $18, $19,
-         CASE WHEN $17 = 'pending' THEN NULL ELSE now() END)
+         CASE WHEN $17 = 'pending' THEN NULL ELSE now() END,
+         CASE WHEN $17 = 'pending' THEN now() + interval '1 minute' ELSE NULL END)
        RETURNING id, status`,
       [
         hash(token),
@@ -110,6 +113,43 @@ export function projectsRouter(db: pg.Pool, score: Scorer, demoMode = false): Ro
       accessToken: token,
       ...(demoMode ? { demoMode: true } : {}),
     });
+  });
+
+  router.post('/projects/:id/retry', async (req, res) => {
+    const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.get('Authorization') ?? '');
+    const id = req.params.id;
+    if (!match || typeof id !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      res.status(401).json({ error: 'Accès au projet refusé.' });
+      return;
+    }
+    if (demoMode) {
+      res.status(503).json({ error: 'La réévaluation est indisponible en mode démonstration.' });
+      return;
+    }
+    const now = Date.now();
+    for (const [ip, entry] of retryAttempts) {
+      if (entry.expires <= now) retryAttempts.delete(ip);
+    }
+    const ip = req.ip ?? req.socket.remoteAddress ?? 'unknown';
+    const entry = retryAttempts.get(ip) ?? { count: 0, expires: now + limitWindowMs };
+    if (entry.count >= maxCreations) {
+      res.set('Retry-After', String(Math.ceil((entry.expires - now) / 1000)));
+      res.status(429).json({ error: 'Trop de tentatives. Réessayez plus tard.' });
+      return;
+    }
+    entry.count += 1;
+    retryAttempts.set(ip, entry);
+    const status = await retryProject(db, score, id, hash(match[1]!));
+    if (status === 'unauthorized') {
+      res.status(401).json({ error: 'Accès au projet refusé.' });
+      return;
+    }
+    if (status === 'conflict') {
+      res.status(409).json({ error: 'Le projet est déjà évalué ou son évaluation est en cours.' });
+      return;
+    }
+    res.json({ id, status });
   });
 
   router.get('/projects/:id', async (req, res) => {

@@ -12,6 +12,8 @@ import pg from 'pg';
 import express from 'express';
 import { projectsRouter } from '../dist/projects.js';
 import { createClaudeScorer, createScorer } from '../dist/scoring.js';
+import { retryNextProject, startEvaluationRetries } from '../dist/evaluationRetry.js';
+import { chatRouter } from '../dist/chat.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -32,9 +34,52 @@ test('le scoring utilise un délai de 120 secondes et signale les erreurs', asyn
   assert.equal(await score({ ...project, annualVolumeKg: 100, positioning: 'premium' }), 65);
   assert.equal(await score({ ...project, annualVolumeKg: 5000, positioning: 'mid' }), 65);
   assert.equal(await score({ ...project, annualVolumeKg: null, positioning: 'entry' }), 65);
+  const firstRequest = JSON.parse(fetchMock.mock.calls[0].arguments[1].body);
+  assert.equal(firstRequest.quantity, null);
+  assert.equal(firstRequest.annualVolumeKg, 100);
+  assert.equal(firstRequest.projectStage, 'Prototype');
+  assert.equal(firstRequest.launchTiming, '6 à 12 mois');
+  assert.equal('fullName' in firstRequest, false);
+  assert.equal('email' in firstRequest, false);
+  assert.equal('company' in firstRequest, false);
+  assert.equal(JSON.parse(fetchMock.mock.calls.at(-1).arguments[1].body).annualVolumeKg, null);
   assert.equal(timeout.mock.calls[0].arguments[0], 120_000);
   fetchMock.mock.mockImplementation(async () => { throw new Error('Délai dépassé'); });
   await assert.rejects(score(project), /Délai dépassé/);
+});
+
+test('le scoring data traduit les choix sans inventer les anciennes réponses ambiguës', async (t) => {
+  const project = {
+    fullName: 'Test', company: 'Exemple', email: 'test@example.com',
+    role: 'marketing', salesZone: 'europe', market: 'agro', quantity: 'medium',
+    positioning: 'mid', productType: 'boisson', budgetPerKg: 5,
+    annualVolumeKg: 500, projectStage: 'idea', launchTiming: 'under-3-months',
+    workedWithGivaudan: false, description: 'Un projet de démonstration.',
+  };
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => new Response('{"score":65}'));
+  const score = createScorer('http://localhost:8000');
+  for (const [input, expected] of [
+    ['idea', 'Idée'], ['research-development', 'Recherche et développement'],
+    ['testing', 'Prototype'], ['validation', 'Validation'],
+    ['industrialisation', 'Industrialisation'], ['unknown', null],
+  ]) {
+    await score({ ...project, projectStage: input });
+    assert.equal(JSON.parse(fetchMock.mock.calls.at(-1).arguments[1].body).projectStage, expected);
+  }
+  for (const [input, expected] of [
+    ['under-3-months', 'Moins de 3 mois'], ['3-6-months', '3 à 6 mois'],
+    ['6-12-months', '6 à 12 mois'], ['over-12-months', 'Plus de 12 mois'],
+    ['1-2-years', 'Plus de 12 mois'], ['over-2-years', 'Plus de 12 mois'], ['unknown', null],
+  ]) {
+    await score({ ...project, launchTiming: input });
+    assert.equal(JSON.parse(fetchMock.mock.calls.at(-1).arguments[1].body).launchTiming, expected);
+  }
+  const before = fetchMock.mock.calls.length;
+  for (const projectStage of ['development', 'ready', 'launched']) {
+    await assert.rejects(score({ ...project, projectStage }), /clarification nécessaire/);
+  }
+  await assert.rejects(score({ ...project, launchTiming: 'under-6-months' }), /clarification nécessaire/);
+  assert.equal(fetchMock.mock.calls.length, before);
 });
 
 test('le scoring Claude envoie les seuls critères et lit le JSON du modèle', async (t) => {
@@ -179,6 +224,13 @@ test('API : base PostgreSQL et service IA simulé', { timeout: 60000 }, async (t
       const sql = await readFile(new URL('../../db/init/001-schema.sql', import.meta.url), 'utf8');
       await db.query(sql);
       await db.query("INSERT INTO questions (question, answer) VALUES ('existant', 'conservé')");
+      const projectsMigration = await readFile(new URL('../../db/migrations/003-projects.sql', import.meta.url), 'utf8');
+      await db.query(projectsMigration);
+      const legacy = await db.query(`INSERT INTO projects
+        (access_token_hash, full_name, company, role, email, sales_zone, market,
+         quantity, positioning, worked_with_givaudan, description, status)
+        VALUES ('ancien-test', 'Test', 'Test', 'marketing', 'test@example.fr',
+          'europe', 'agro', 'medium', 'mid', false, 'Test', 'pending') RETURNING id`);
       for (let i = 0; i < 2; i++) {
         await execFileAsync(process.execPath, ['dist/migrate.js'], {
           cwd: new URL('..', import.meta.url),
@@ -188,6 +240,29 @@ test('API : base PostgreSQL et service IA simulé', { timeout: 60000 }, async (t
       const preserved = await db.query('SELECT question, answer FROM questions');
       assert.deepEqual(preserved.rows, [{ question: 'existant', answer: 'conservé' }]);
       await db.query('DELETE FROM questions');
+      const legacyId = legacy.rows[0].id;
+      const scheduled = await db.query('SELECT evaluation_retry_at FROM projects WHERE id = $1', [legacyId]);
+      assert.ok(scheduled.rows[0].evaluation_retry_at);
+      await db.query('UPDATE projects SET evaluation_retry_at = NULL WHERE id = $1', [legacyId]);
+      await db.query(await readFile(new URL('../../db/migrations/006-project-evaluation-retry.sql', import.meta.url), 'utf8'));
+      const unchanged = await db.query('SELECT evaluation_retry_at FROM projects WHERE id = $1', [legacyId]);
+      assert.equal(unchanged.rows[0].evaluation_retry_at, null);
+      await db.query("UPDATE projects SET evaluation_retry_at = now() - interval '1 second' WHERE id = $1", [legacyId]);
+      const restarted = new pg.Pool({ connectionString: databaseUrl.toString() });
+      const stop = startEvaluationRetries(restarted, async () => 70);
+      try {
+        for (let attempt = 0; attempt < 50; attempt++) {
+          const current = await db.query('SELECT status FROM projects WHERE id = $1', [legacyId]);
+          if (current.rows[0].status === 'accepted') break;
+          await delay(50);
+        }
+      } finally {
+        stop();
+        await restarted.end();
+      }
+      const recovered = await db.query('SELECT status, evaluation_auto_attempts FROM projects WHERE id = $1', [legacyId]);
+      assert.equal(recovered.rows[0].status, 'accepted');
+      assert.equal(recovered.rows[0].evaluation_auto_attempts, 1);
     } finally {
       await db.end();
     }
@@ -262,6 +337,10 @@ test('API : base PostgreSQL et service IA simulé', { timeout: 60000 }, async (t
         AI_API_KEY: 'test-key',
         SCORING_BASE_URL: `http://127.0.0.1:${scoringPort}/`,
         SCORING_API_KEY: 'scoring-key',
+        SCORING_PROVIDER: '',
+        ANTHROPIC_API_KEY: '',
+        DEMO_ACCEPT_PROJECTS: 'false',
+        CHAT_PROVIDER: '',
         PORT: String(port),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -555,9 +634,9 @@ test('API : base PostgreSQL et service IA simulé', { timeout: 60000 }, async (t
       assert.equal(call.body.productType, "parfum d'intérieur");
       assert.equal(call.body.budgetPerKg, 5);
       assert.equal(call.body.annualVolumeKg, 75);
-      assert.equal(call.body.quantity, 'small');
-      assert.equal(call.body.projectStage, 'testing');
-      assert.equal(call.body.launchTiming, '6-12-months');
+      assert.equal(call.body.quantity, null);
+      assert.equal(call.body.projectStage, 'Prototype');
+      assert.equal(call.body.launchTiming, '6 à 12 mois');
       assert.match(call.body.description, /Volume annuel d'arôme acheté : 75 kg\/an/);
       assert.equal(call.body.workedWithGivaudan, false);
       assert.equal('email' in call.body, false);
@@ -620,6 +699,73 @@ test('API : base PostgreSQL et service IA simulé', { timeout: 60000 }, async (t
         const row = await projectRow(created.id);
         assert.equal(row.score, null);
         assert.equal(row.decided_at, null);
+        assert.ok(row.evaluation_retry_at);
+        assert.equal(row.evaluation_auto_attempts, 0);
+      }
+    });
+
+    await t.test('réévalue le même projet avec son jeton et empêche les accès concurrents', async () => {
+      scoringResponse = { status: 503, body: {} };
+      const created = await (await createProject(project)).json();
+      const retry = (token = created.accessToken) => fetch(`${apiUrl}/api/projects/${created.id}/retry`, {
+        method: 'POST', headers: { authorization: `Bearer ${token}` },
+      });
+      assert.equal((await retry('a'.repeat(43))).status, 401);
+      const db = new pg.Pool({ connectionString: databaseUrl.toString() });
+      const lock = await db.connect();
+      try {
+        await lock.query('BEGIN');
+        await lock.query('SELECT id FROM projects WHERE id = $1 FOR UPDATE', [created.id]);
+        assert.equal((await retry()).status, 409);
+        await lock.query('ROLLBACK');
+        const failed = await retry();
+        assert.deepEqual(await failed.json(), { id: created.id, status: 'pending' });
+        const failedRow = await projectRow(created.id);
+        assert.equal(failedRow.evaluation_auto_attempts, 0);
+        assert.ok(failedRow.evaluation_retry_at.getTime() > Date.now() + 50_000);
+        scoringResponse = { status: 200, body: { score: 70 } };
+        const response = await retry();
+        assert.equal(response.status, 200);
+        assert.deepEqual(await response.json(), { id: created.id, status: 'accepted' });
+        assert.equal('id' in scoringRequests.at(-1).body, false);
+        assert.equal('status' in scoringRequests.at(-1).body, false);
+        const row = await projectRow(created.id);
+        assert.equal(row.score, 70);
+        assert.equal(row.evaluation_retry_at, null);
+        assert.equal((await retry()).status, 409);
+      } finally {
+        lock.release();
+        await db.end();
+      }
+    });
+
+    await t.test('limite les reprises automatiques et conserve la reprise manuelle', async () => {
+      scoringResponse = { status: 503, body: {} };
+      const created = await (await createProject(project)).json();
+      const db = new pg.Pool({ connectionString: databaseUrl.toString() });
+      const fail = async () => { throw new Error('test indisponible'); };
+      try {
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          await db.query("UPDATE projects SET evaluation_retry_at = now() - interval '1 second' WHERE id = $1", [created.id]);
+          assert.equal(await retryNextProject(db, fail), true);
+          const row = await projectRow(created.id);
+          assert.equal(row.evaluation_auto_attempts, attempt);
+          assert.equal(row.status, 'pending');
+          if (attempt === 1) {
+            assert.ok(row.evaluation_retry_at.getTime() > Date.now() + 50_000);
+          } else {
+            assert.equal(row.evaluation_retry_at, null);
+          }
+        }
+        assert.equal(await retryNextProject(db, fail), false);
+        scoringResponse = { status: 200, body: { score: 50 } };
+        const response = await fetch(`${apiUrl}/api/projects/${created.id}/retry`, {
+          method: 'POST', headers: { authorization: `Bearer ${created.accessToken}` },
+        });
+        assert.equal((await response.json()).status, 'rejected');
+        assert.equal((await projectRow(created.id)).evaluation_auto_attempts, 2);
+      } finally {
+        await db.end();
       }
     });
 
@@ -704,6 +850,61 @@ test('API : base PostgreSQL et service IA simulé', { timeout: 60000 }, async (t
       assert.equal((await chat(accepted, 'POST', 'Autre question')).status, 502);
       assert.equal((await (await chat(accepted)).json()).messages.length, 4);
       malformedChat = false;
+    });
+
+    await t.test('chat simulé persiste le brief et isole son historique du chat réel', async () => {
+      const accepted = await (await createProject({ ...project, workedWithGivaudan: true })).json();
+      scoringResponse = { status: 200, body: { score: 30 } };
+      const rejected = await (await createProject(project)).json();
+      const pool = new pg.Pool({ connectionString: databaseUrl.toString() });
+      const app = express();
+      app.use(express.json());
+      let actualCalls = 0;
+      app.use('/api', chatRouter(pool, async () => { actualCalls++; throw new Error('appel inattendu'); }, true));
+      const server = http.createServer(app);
+      const mockPort = await listen(server);
+      const chat = (access, method = 'GET', body) => fetch(
+        `http://127.0.0.1:${mockPort}/api/projects/${access.id}/chat`,
+        { method, headers: { authorization: `Bearer ${access.accessToken}`, 'content-type': 'application/json' },
+          ...(body ? { body: JSON.stringify(body) } : {}) },
+      );
+      try {
+        assert.equal((await chat({ ...accepted, accessToken: 'b'.repeat(43) })).status, 401);
+        assert.equal((await chat(rejected, 'POST', { trigger: 'chat', message: 'Bonjour' })).status, 403);
+        const first = await chat(accepted, 'POST', {
+          trigger: 'chat', message: 'Une pêche fraîche bio pour des ados',
+        });
+        assert.equal(first.status, 200);
+        const result = await first.json();
+        assert.deepEqual(result.patch, { saveur: 'peche', emotion: 'fraîcheur', cible: 'adolescents', contraintes: ['Bio'] });
+        assert.deepEqual(result.references, []);
+        assert.deepEqual(result.events, []);
+        assert.equal(result.lead_score.value, null);
+        assert.equal(actualCalls, 0);
+        const same = await (await chat(accepted, 'POST', {
+          trigger: 'chat', message: 'pêche bio',
+        })).json();
+        assert.deepEqual(same.patch, {});
+        assert.equal((await chat(accepted, 'POST', {
+          trigger: 'slider', message: '', sliders: { sucre: 101, acidite: 40, floral: 50 },
+        })).status, 400);
+        const sliders = { sucre: 20, acidite: 40, floral: 60 };
+        const changed = await (await chat(accepted, 'POST', { trigger: 'slider', message: '', sliders })).json();
+        assert.deepEqual(changed.patch, { sliders });
+        const loaded = await (await chat(accepted)).json();
+        assert.equal(loaded.mock, true);
+        assert.equal(loaded.state.saveur, 'peche');
+        assert.deepEqual(loaded.state.sliders, sliders);
+        assert.equal(loaded.messages.length, 4);
+        const real = await fetch(`${apiUrl}/api/projects/${accepted.id}/chat`, {
+          headers: { authorization: `Bearer ${accepted.accessToken}` },
+        });
+        assert.deepEqual((await real.json()).messages, []);
+      } finally {
+        server.closeAllConnections();
+        await new Promise((resolve) => server.close(resolve));
+        await pool.end();
+      }
     });
   } finally {
     if (scoring?.listening) {

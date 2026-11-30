@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Router, type Request } from 'express';
 import type pg from 'pg';
+import { initialMockState, isSliders, mockChat, type MockState } from './mockChat.js';
 
 type ChatAnswer = { conversationId: number; answer: string };
 type ChatService = (question: string, context: string, conversationId: number | null) => Promise<ChatAnswer>;
@@ -38,7 +39,7 @@ function credentials(req: Request): { id: string; tokenHash: string } | null {
   return { id, tokenHash: createHash('sha256').update(match[1]).digest('hex') };
 }
 
-export function chatRouter(db: pg.Pool, ask: ChatService): Router {
+export function chatRouter(db: pg.Pool, ask: ChatService, mockMode = false): Router {
   const router = Router();
   router.use('/projects/:id/chat', (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -56,7 +57,7 @@ export function chatRouter(db: pg.Pool, ask: ChatService): Router {
          budget_per_kg::float8 AS "budgetPerKg",
          annual_volume_kg::float8 AS "annualVolumeKg",
          sales_zone AS "salesZone", positioning, project_stage AS "projectStage",
-         launch_timing AS "launchTiming", description
+         launch_timing AS "launchTiming", description, mock_chat_state
        FROM projects WHERE id = $1 AND access_token_hash = $2`,
       [auth.id, auth.tokenHash],
     );
@@ -69,7 +70,7 @@ export function chatRouter(db: pg.Pool, ask: ChatService): Router {
       return;
     }
     const messages = await db.query(
-      'SELECT role, content FROM project_messages WHERE project_id = $1 ORDER BY id',
+      `SELECT role, content FROM ${mockMode ? 'mock_project_messages' : 'project_messages'} WHERE project_id = $1 ORDER BY id`,
       [auth.id],
     );
     const {
@@ -82,6 +83,7 @@ export function chatRouter(db: pg.Pool, ask: ChatService): Router {
         positioning, projectStage, launchTiming, description,
       },
       messages: messages.rows,
+      ...(mockMode ? { mock: true, state: project.rows[0].mock_chat_state ?? initialMockState(productType) } : {}),
     });
   });
 
@@ -91,9 +93,15 @@ export function chatRouter(db: pg.Pool, ask: ChatService): Router {
       res.status(401).json({ error: 'Accès au projet refusé.' });
       return;
     }
-    const message = req.body?.message;
+    const message: unknown = req.body?.message;
+    const trigger: unknown = req.body?.trigger;
+    const sliders: unknown = req.body?.sliders;
     if (!req.is('application/json') || typeof message !== 'string' ||
-        !message.trim() || message.length > 4000) {
+        message.length > 4000 ||
+        (!mockMode && !message.trim()) ||
+        (mockMode && (trigger !== 'chat' && trigger !== 'slider' ||
+          (trigger === 'chat' && !message.trim()) ||
+          (trigger === 'slider' && (message !== '' || !isSliders(sliders)))))) {
       res.status(400).json({ error: 'Indiquez un message de 1 à 4000 caractères.' });
       return;
     }
@@ -101,12 +109,40 @@ export function chatRouter(db: pg.Pool, ask: ChatService): Router {
     try {
       await client.query('BEGIN');
       const { rows } = await client.query(
-        'SELECT status, description, chat_conversation_id FROM projects WHERE id = $1 AND access_token_hash = $2 FOR UPDATE',
+        `SELECT status, description, chat_conversation_id, product_type, mock_chat_state,
+          full_name, company, market, role FROM projects
+         WHERE id = $1 AND access_token_hash = $2 FOR UPDATE`,
         [auth.id, auth.tokenHash],
       );
       if (!rows[0] || rows[0].status !== 'accepted') {
         await client.query('ROLLBACK');
         res.status(rows[0] ? 403 : 401).json({ error: rows[0] ? 'Le chat est réservé aux projets acceptés.' : 'Accès au projet refusé.' });
+        return;
+      }
+      if (mockMode) {
+        const state: MockState = rows[0].mock_chat_state ?? initialMockState(rows[0].product_type);
+        const nextState = trigger === 'slider' && isSliders(sliders) ? { ...state, sliders } : state;
+        const result = mockChat({
+          session_id: auth.id,
+          client: { name: rows[0].full_name, company: rows[0].company, sector: rows[0].market, role: rows[0].role },
+          message,
+          trigger: trigger === 'slider' ? 'slider' : 'chat',
+          state: nextState,
+        });
+        if (trigger === 'slider' &&
+            state.sliders.sucre === nextState.sliders.sucre &&
+            state.sliders.acidite === nextState.sliders.acidite &&
+            state.sliders.floral === nextState.sliders.floral) delete result.patch.sliders;
+        await client.query('UPDATE projects SET mock_chat_state = $1 WHERE id = $2',
+          [JSON.stringify({ ...state, ...result.patch }), auth.id]);
+        if (trigger === 'chat') {
+          await client.query(
+            "INSERT INTO mock_project_messages (project_id, role, content) VALUES ($1, 'user', $2), ($1, 'assistant', $3)",
+            [auth.id, message, result.next_question ? `${result.reply} ${result.next_question}` : result.reply],
+          );
+        }
+        await client.query('COMMIT');
+        res.json(result);
         return;
       }
       let result: ChatAnswer;

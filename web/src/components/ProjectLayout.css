@@ -107,10 +107,223 @@
   color: var(--color-muted);
 }
 
+.project--immersive {
+  background: #f7f1ee;
+}
+
+.project--accepted {
+  position: relative;
+  isolation: isolate;
+}
+
+.project--accepted::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 50%;
+  background: radial-gradient(ellipse at 30% 70%, #8d452b, transparent 70%),
+    linear-gradient(155deg, #68112d, #300b19);
+  transform-origin: left center;
+  pointer-events: none;
+}
+
+.project--acceptance-transition::before {
+  animation: project-acceptance-sweep 1s cubic-bezier(0.65, 0, 0.2, 1) both;
+}
+
+.project__fireworks {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.project--accepted .project__card {
+  align-self: center;
+  width: calc(100% - 3rem);
+  max-width: 570px;
+  padding: clamp(2rem, 4vw, 3.5rem);
+  background: #fff9f3;
+  border: 1px solid rgb(255 255 255 / 60%);
+  border-radius: 1.5rem;
+  box-shadow: 0 24px 70px rgb(26 4 12 / 20%);
+}
+
+.project--immersive .project__hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 100vh;
+  padding: 3rem clamp(2rem, 5vw, 5rem);
+  color: #fff8f1;
+  background: radial-gradient(ellipse at 70% 70%, #8d452b, transparent 55%),
+    linear-gradient(155deg, #68112d, #300b19);
+  border: 0;
+}
+
+.project__shader {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.project--immersive .project__hero::before,
+.project--immersive .project__hero::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  width: min(60vw, 31rem);
+  aspect-ratio: 1;
+  border: 1px solid rgb(255 221 180 / 18%);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.project--immersive .project__hero::before {
+  transform: translate(-13%, 12%);
+}
+
+.project--immersive .project__hero::after {
+  width: min(48vw, 24rem);
+  transform: translate(17%, -3%);
+}
+
+.project--immersive .project__brand {
+  position: absolute;
+  top: 2.5rem;
+  left: clamp(2rem, 5vw, 5rem);
+  color: #f4d0a6;
+  font-size: 0.9rem;
+  letter-spacing: 0.25em;
+}
+
+.project--immersive .project__hero h1 {
+  max-width: 13ch;
+  font-family: Georgia, serif;
+  font-size: clamp(2.5rem, 4vw, 4.5rem);
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+}
+
+.project--immersive .project__bubble {
+  min-height: 0;
+  max-width: 38ch;
+  color: #38212a;
+  background: #fff9f3;
+  border: 0;
+  border-radius: 1rem;
+  box-shadow: 0 16px 45px rgb(26 4 12 / 20%);
+  line-height: 1.5;
+}
+
+.project--immersive .project__bubble::after {
+  background: #fff9f3;
+  border: 0;
+}
+
+.project--immersive .givbot {
+  width: clamp(145px, 14vw, 190px);
+  filter: drop-shadow(0 16px 20px rgb(25 3 12 / 20%));
+}
+
+.project--immersive .project__footer {
+  position: absolute;
+  bottom: 2rem;
+  color: #f4d0bb;
+  font-size: 0.75rem;
+}
+
+.project--immersive .project__card {
+  max-width: 690px;
+  padding: clamp(2rem, 5vw, 5rem);
+}
+
+.project--immersive .project__card h2 {
+  max-width: 22ch;
+  margin-bottom: 0.5rem;
+  font-family: Georgia, serif;
+  font-size: clamp(2rem, 3vw, 2.8rem);
+  font-weight: 400;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+}
+
+.project--immersive .project__card form {
+  gap: 1.25rem;
+  animation: project-bubble-in 0.35s ease-out both;
+}
+
+.project--immersive .ui-stepper {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.project--immersive .ui-stepper__item {
+  gap: 0.35rem;
+  font-size: 0.7rem;
+}
+
+.project--immersive .ui-stepper__dot {
+  width: 1.4rem;
+  height: 1.4rem;
+  flex: 0 0 1.4rem;
+}
+
+.project--immersive .ui-input,
+.project--immersive .ui-radio {
+  min-height: 3.2rem;
+  border-color: #d7c8c9;
+  box-shadow: 0 4px 14px rgb(75 27 40 / 4%);
+}
+
+.project--immersive .ui-input:focus-within {
+  box-shadow: 0 0 0 4px rgb(138 21 56 / 10%);
+}
+
+.project--immersive .project__actions {
+  flex-wrap: wrap;
+  margin-top: 1rem;
+}
+
+.project--immersive .ui-button {
+  min-height: 3.1rem;
+  padding-inline: 1.5rem;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.project--immersive .ui-button--primary {
+  box-shadow: 0 8px 20px rgb(138 21 56 / 20%);
+}
+
+.project--immersive .ui-button:hover {
+  transform: translateY(-2px);
+}
+
+.project--immersive .ui-button:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
 @keyframes project-bubble-in {
   from {
     opacity: 0;
     transform: translateY(6px);
+  }
+}
+
+@keyframes project-acceptance-sweep {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
   }
 }
 
@@ -127,10 +340,61 @@
   .project__grid {
     grid-template-columns: 1fr;
   }
+
+  .project--immersive .project__hero {
+    min-height: 0;
+    padding: 5.5rem 1.5rem 2rem;
+  }
+
+  .project--immersive .project__brand {
+    top: 1.5rem;
+    left: 1.5rem;
+  }
+
+  .project--immersive .project__hero h1 {
+    font-size: clamp(2.25rem, 9vw, 3.5rem);
+  }
+
+  .project--immersive .project__footer {
+    position: static;
+    text-align: center;
+  }
+
+  .project--immersive .project__card {
+    padding: 2.5rem 1.5rem 3rem;
+  }
+
+  .project--accepted::before {
+    left: 0;
+  }
+
+  .project--accepted .project__card {
+    width: calc(100% - 2rem);
+    margin: 1rem auto 2rem;
+    padding: 2rem 1.5rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .project__bubble {
+  .project__bubble,
+  .project--immersive .project__card form,
+  .project--acceptance-transition::before {
     animation: none;
+  }
+
+  .project__shader {
+    display: none;
+  }
+
+  .project__fireworks {
+    display: none;
+  }
+
+  .project--immersive .ui-button {
+    transition: none;
+  }
+
+  .project--immersive .ui-button:hover {
+    transform: none;
   }
 }

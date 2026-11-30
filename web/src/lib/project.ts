@@ -98,18 +98,18 @@ export const positioningOptions: Option[] = [
 
 export const projectStageOptions: Option[] = [
   { value: 'idea', label: 'Idée en cours de définition' },
-  { value: 'development', label: 'Développement du produit' },
+  { value: 'research-development', label: 'Recherche et développement' },
   { value: 'testing', label: 'Prototype ou tests' },
-  { value: 'ready', label: 'Prêt à être lancé' },
-  { value: 'launched', label: 'Produit déjà lancé' },
+  { value: 'validation', label: 'Validation' },
+  { value: 'industrialisation', label: 'Industrialisation' },
   { value: 'unknown', label: 'Pas encore défini' },
 ];
 
 export const launchTimingOptions: Option[] = [
-  { value: 'under-6-months', label: 'Dans moins de 6 mois' },
+  { value: 'under-3-months', label: 'Dans moins de 3 mois' },
+  { value: '3-6-months', label: 'Dans 3 à 6 mois' },
   { value: '6-12-months', label: 'Dans 6 à 12 mois' },
-  { value: '1-2-years', label: 'Dans 1 à 2 ans' },
-  { value: 'over-2-years', label: 'Dans plus de 2 ans' },
+  { value: 'over-12-months', label: 'Dans plus de 12 mois' },
   { value: 'unknown', label: 'Date pas encore définie' },
 ];
 

@@ -97,3 +97,19 @@ export async function getProjectStatus(access: ProjectAccess, signal?: AbortSign
   }
   return data.status;
 }
+
+export async function retryProjectEvaluation(access: ProjectAccess): Promise<ProjectStatus> {
+  const response = await fetch(`/api/projects/${encodeURIComponent(access.id)}/retry`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${access.accessToken}` },
+    signal: AbortSignal.timeout(135_000),
+  });
+  if (response.status === 409)
+    throw new Error('Une évaluation est déjà en cours ou le projet a été évalué. Actualisez le statut.');
+  if (!response.ok) throw new Error('Impossible de relancer l’évaluation. Actualisez le statut avant de réessayer.');
+  const data: unknown = await response.json();
+  if (!data || typeof data !== 'object' || !('id' in data) ||
+      data.id !== access.id || !('status' in data) || !isStatus(data.status))
+    throw new Error('Réponse de réévaluation invalide. Actualisez le statut.');
+  return data.status;
+}
