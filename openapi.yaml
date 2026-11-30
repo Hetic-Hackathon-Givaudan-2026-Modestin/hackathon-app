@@ -212,6 +212,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/projects/{id}/retry:
+    post:
+      summary: Relance l'évaluation d'un projet en attente
+      description: >-
+        Réévalue le projet existant avec le jeton d'accès. Une évaluation déjà
+        en cours ou un projet déjà décidé provoque un conflit. En cas d'échec
+        du service de scoring, le projet reste en attente.
+      operationId: retryProjectEvaluation
+      security:
+        - projectToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Statut après la tentative
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status]
+                properties:
+                  id: { type: string, format: uuid }
+                  status: { type: string, enum: [pending, accepted, rejected] }
+        '401':
+          description: Jeton absent ou invalide pour ce projet
+        '409':
+          description: Projet déjà décidé ou évaluation en cours
+        '429':
+          description: Trop de tentatives de réévaluation depuis cette adresse
+        '503':
+          description: Réévaluation indisponible en mode démonstration
   /api/projects/{id}/chat:
     parameters:
       - name: id
@@ -256,6 +290,8 @@ paths:
                   messages:
                     type: array
                     items: { $ref: '#/components/schemas/ChatMessage' }
+                  mock: { type: boolean, const: true, description: Présent uniquement en mode simulé }
+                  state: { $ref: '#/components/schemas/MockChatState' }
         '401': { description: Jeton invalide }
         '403': { description: Projet non accepté }
     post:
@@ -267,20 +303,37 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [message]
-              properties:
-                message: { type: string, minLength: 1, maxLength: 4000 }
+              oneOf:
+                - type: object
+                  required: [message]
+                  additionalProperties: false
+                  properties:
+                    message: { type: string, minLength: 1, maxLength: 4000 }
+                - type: object
+                  required: [message, trigger]
+                  additionalProperties: false
+                  properties:
+                    message: { type: string, minLength: 1, maxLength: 4000 }
+                    trigger: { const: chat }
+                - type: object
+                  required: [message, trigger, sliders]
+                  additionalProperties: false
+                  properties:
+                    message: { const: '' }
+                    trigger: { const: slider }
+                    sliders: { $ref: '#/components/schemas/MockSliders' }
       responses:
         '200':
           description: Réponse de GivBot
           content:
             application/json:
               schema:
-                type: object
-                required: [answer]
-                properties:
-                  answer: { type: string }
+                oneOf:
+                  - type: object
+                    required: [answer]
+                    properties:
+                      answer: { type: string }
+                  - $ref: '#/components/schemas/MockChatResponse'
         '400': { description: Message invalide }
         '401': { description: Jeton invalide }
         '403': { description: Projet non accepté }
@@ -295,6 +348,61 @@ components:
       in: cookie
       name: givbot_session
   schemas:
+    MockSliders:
+      type: object
+      required: [sucre, acidite, floral]
+      properties:
+        sucre: { type: integer, minimum: 0, maximum: 100 }
+        acidite: { type: integer, minimum: 0, maximum: 100 }
+        floral: { type: integer, minimum: 0, maximum: 100 }
+    MockChatState:
+      type: object
+      required: [application, saveur, emotion, cible, contraintes, ph, sliders, reference]
+      properties:
+        application: { type: [string, 'null'] }
+        saveur: { type: [string, 'null'] }
+        emotion: { type: [string, 'null'] }
+        cible: { type: [string, 'null'] }
+        contraintes: { type: array, items: { type: string } }
+        ph: { type: [number, 'null'] }
+        sliders: { $ref: '#/components/schemas/MockSliders' }
+        reference: { type: [string, 'null'] }
+    MockChatResponse:
+      type: object
+      required: [reply, patch, references, events, next_question, lead_score]
+      properties:
+        reply: { type: string }
+        patch:
+          type: object
+          description: Champs modifiés de MockChatState ; sliders est remplacé en entier.
+        references:
+          type: array
+          description: Toujours vide dans le mock actuel.
+          items:
+            type: object
+            required: [id, nom, match, raison]
+            properties:
+              id: { type: string }
+              nom: { type: string }
+              match: { type: number }
+              raison: { type: string }
+        events:
+          type: array
+          description: Toujours vide dans le mock actuel.
+          items:
+            type: object
+            required: [bot, text]
+            properties:
+              bot: { type: string, enum: [scan, doser, quality] }
+              text: { type: string }
+        next_question: { type: [string, 'null'] }
+        lead_score:
+          type: object
+          required: [value, tier, raison]
+          properties:
+            value: { type: [number, 'null'] }
+            tier: { type: [string, 'null'] }
+            raison: { type: string }
     ChatMessage:
       type: object
       required: [role, content]
@@ -348,10 +456,10 @@ components:
           enum: [entry, mid, premium]
         projectStage:
           type: string
-          enum: [idea, development, testing, ready, launched, unknown]
+          enum: [idea, research-development, testing, validation, industrialisation, unknown]
         launchTiming:
           type: string
-          enum: [under-6-months, 6-12-months, 1-2-years, over-2-years, unknown]
+          enum: [under-3-months, 3-6-months, 6-12-months, over-12-months, unknown]
         workedWithGivaudan: { type: boolean }
       description: Le résumé transmis au scoring est généré par l'API depuis les réponses structurées.
     CreatedProject:

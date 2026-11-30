@@ -65,6 +65,15 @@ test('valide une question à la fois et accepte budget ou volume inconnus', () =
   assert.ok(validateStep('positioning', { ...valid, positioning: '' }).positioning);
 });
 
+test('le formulaire distingue les choix reconnus par le scoring data', () => {
+  for (const projectStage of ['idea', 'research-development', 'testing', 'validation', 'industrialisation', 'unknown'])
+    assert.deepEqual(validateStep('stage', { ...valid, projectStage }), {});
+  for (const launchTiming of ['under-3-months', '3-6-months', '6-12-months', 'over-12-months', 'unknown'])
+    assert.deepEqual(validateStep('launch', { ...valid, launchTiming }), {});
+  assert.ok(validateStep('stage', { ...valid, projectStage: 'ready' }).projectStage);
+  assert.ok(validateStep('launch', { ...valid, launchTiming: 'under-6-months' }).launchTiming);
+});
+
 test('validateStep choisit la validation de l’étape', () => {
   assert.deepEqual(validateStep('general', valid), {});
   assert.ok(validateStep('product', initialProject).productType);

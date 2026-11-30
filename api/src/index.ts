@@ -5,6 +5,7 @@ import { authRouter } from './auth.js';
 import { projectsRouter } from './projects.js';
 import { createClaudeScorer, createScorer } from './scoring.js';
 import { chatRouter, createChatService } from './chat.js';
+import { startEvaluationRetries } from './evaluationRetry.js';
 
 // En dev, la configuration vient de api/.env ; en production, de l'hébergeur
 try {
@@ -24,6 +25,8 @@ const {
   ANTHROPIC_API_KEY,
   ANTHROPIC_MODEL,
   DEMO_ACCEPT_PROJECTS,
+  CHAT_PROVIDER,
+  NODE_ENV,
 } = process.env;
 const PORT = Number(process.env.PORT ?? 3000);
 
@@ -89,8 +92,14 @@ const scorer = SCORING_PROVIDER === 'claude'
   : createScorer(SCORING_BASE_URL, SCORING_API_KEY);
 const demoMode = DEMO_ACCEPT_PROJECTS === 'true';
 if (demoMode) console.warn('MODE DÉMO : projets acceptés sans évaluation. Ne pas utiliser en production.');
+if (!demoMode) startEvaluationRetries(db, scorer);
 app.use('/api', projectsRouter(db, scorer, demoMode));
-app.use('/api', chatRouter(db, createChatService(SCORING_BASE_URL, SCORING_API_KEY)));
+if (CHAT_PROVIDER && CHAT_PROVIDER !== 'mock')
+  throw new Error('CHAT_PROVIDER invalide : utilisez mock ou laissez la variable vide.');
+if (CHAT_PROVIDER === 'mock' && NODE_ENV === 'production')
+  throw new Error('Le chat simulé est interdit en production.');
+if (CHAT_PROVIDER === 'mock') console.warn('MODE DÉMO : chat simulé, sans appel au service IA.');
+app.use('/api', chatRouter(db, createChatService(SCORING_BASE_URL, SCORING_API_KEY), CHAT_PROVIDER === 'mock'));
 
 app.get('/api/health', async (_req, res) => {
   const { rows } = await db.query('SELECT version()');

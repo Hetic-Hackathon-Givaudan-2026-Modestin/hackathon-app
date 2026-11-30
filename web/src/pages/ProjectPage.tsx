@@ -13,6 +13,7 @@ import {
   getProjectStatus,
   ProjectApiError,
   readProjectAccess,
+  retryProjectEvaluation,
   saveProjectAccess,
   type ProjectAccess,
   type ProjectStatus,
@@ -53,6 +54,7 @@ export function ProjectPage() {
   const [storageWarning, setStorageWarning] = useState('');
   const [restoreVersion, setRestoreVersion] = useState(0);
   const [showChat, setShowChat] = useState(false);
+  const [animateAcceptance, setAnimateAcceptance] = useState(false);
   const submitting = useRef(false);
   const step = projectSteps[stepIndex]!;
 
@@ -94,6 +96,12 @@ export function ProjectPage() {
     return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
   }, [flow]);
 
+  useEffect(() => {
+    if (!animateAcceptance) return;
+    const timeout = window.setTimeout(() => setAnimateAcceptance(false), 3500);
+    return () => window.clearTimeout(timeout);
+  }, [animateAcceptance]);
+
   const errors = attempted ? validateStep(step, values) : {};
   const hasErrors = Object.keys(errors).length > 0;
   const speech = getBotSpeech(flow, step, values, hasErrors, status);
@@ -120,10 +128,12 @@ export function ProjectPage() {
       return;
     }
     submitting.current = true;
+    setAnimateAcceptance(false);
     setMessage('');
     setFlow('submitting');
     try {
       const created = await createProject(values);
+      setAnimateAcceptance(created.status === 'accepted');
       setAccess({ id: created.id, accessToken: created.accessToken });
       setStatus(created.status);
       try {
@@ -145,6 +155,7 @@ export function ProjectPage() {
 
   function restart() {
     reset();
+    setAnimateAcceptance(false);
     goTo(0);
     setMessage('');
     setFlow('form');
@@ -157,10 +168,32 @@ export function ProjectPage() {
     }
     setFlow('loading');
     try {
-      setStatus(await getProjectStatus(access));
+      const result = await getProjectStatus(access);
+      setAnimateAcceptance(status === 'pending' && result === 'accepted');
+      setStatus(result);
       setFlow('done');
     } catch {
       setFlow('restore-error');
+    }
+  }
+
+  async function retryEvaluation() {
+    if (!access || submitting.current) return;
+    submitting.current = true;
+    setAnimateAcceptance(false);
+    setMessage('');
+    setFlow('submitting');
+    try {
+      const result = await retryProjectEvaluation(access);
+      setAnimateAcceptance(result === 'accepted');
+      setStatus(result);
+      if (result === 'pending')
+        setMessage('L’évaluation est toujours indisponible. Vous pourrez réessayer plus tard.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'La réévaluation a échoué. Actualisez le statut.');
+    } finally {
+      submitting.current = false;
+      setFlow('done');
     }
   }
 
@@ -182,14 +215,22 @@ export function ProjectPage() {
   }
 
   return (
-    <ProjectLayout title={title} bubble={speech.message} mood={speech.mood}>
+    <ProjectLayout
+      title={title}
+      bubble={speech.message}
+      mood={speech.mood}
+      immersive={flow === 'form' || flow === 'submitting' ||
+        (flow === 'loading' && status === 'pending') || (flow === 'done' && status === 'accepted')}
+      accepted={flow === 'done' && status === 'accepted'}
+      animateAcceptance={flow === 'done' && status === 'accepted' && animateAcceptance}
+    >
       {flow === 'form' && (
         <>
           <Stepper steps={projectStepLabels} current={stepIndex} />
           {message && <p className="ui-field__error" role="alert">{message}</p>}
           {storageWarning && <p className="ui-field__error" role="alert">{storageWarning}</p>}
           {access && <p className="project__muted">Un nouvel envoi remplacera l’accès au projet précédent dans ce navigateur.</p>}
-          <form onSubmit={onSubmit} noValidate>
+          <form key={step} onSubmit={onSubmit} noValidate>
             {step === 'general' ? (
               <>
                 <h2>Parlez-nous de vous et de votre projet</h2>
@@ -403,11 +444,13 @@ export function ProjectPage() {
               ? 'Votre projet a été accepté selon les critères provisoires de la démonstration. Vous pouvez maintenant échanger avec GivBot.'
               : status === 'rejected'
                 ? 'Votre projet n’a pas été retenu selon les critères provisoires de la démonstration. La suite de ce parcours reste à définir.'
-                : 'Votre projet a été enregistré, mais son évaluation n’a pas pu être terminée. Aucun réessai automatique n’est encore prévu.'}
+                : 'Votre projet a été enregistré, mais son évaluation n’a pas pu être terminée. Des tentatives automatiques peuvent être prévues ; vous pouvez aussi réessayer manuellement.'}
           </p>
+          {message && <p className="ui-field__error" role="alert">{message}</p>}
           {storageWarning && <p className="ui-field__error" role="alert">{storageWarning}</p>}
           <div className="project__actions">
             {status === 'accepted' && access && <Button type="button" onClick={() => setShowChat(true)}>Discuter avec GivBot</Button>}
+            {status === 'pending' && access && <Button type="button" onClick={retryEvaluation}>Réessayer l’évaluation</Button>}
             {storageWarning && <Button type="button" onClick={retrySavingAccess}>Enregistrer l’accès</Button>}
             <Button type="button" variant="ghost" onClick={refreshStatus}>Actualiser le statut</Button>
             <Button type="button" variant="ghost" onClick={restart}>

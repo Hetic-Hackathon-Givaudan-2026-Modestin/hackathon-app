@@ -5,6 +5,7 @@ import {
   getProjectStatus,
   ProjectApiError,
   readProjectAccess,
+  retryProjectEvaluation,
   saveProjectAccess,
 } from '../src/lib/projectApi.ts';
 import { initialProject } from '../src/lib/project.ts';
@@ -47,6 +48,20 @@ test('envoie le formulaire et convertit la réponse déjà client en booléen', 
   assert.equal(body.annualVolumeKg, 100);
   assert.equal('quantity' in body, false);
   assert.equal('description' in body, false);
+});
+
+test('relance le projet existant avec son jeton et signale les conflits', async (t) => {
+  const mock = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ id: access.id, status: 'accepted' }));
+  assert.equal(await retryProjectEvaluation(access), 'accepted');
+  const [url, options] = mock.mock.calls[0].arguments;
+  assert.equal(url, `/api/projects/${access.id}/retry`);
+  assert.equal(options?.method, 'POST');
+  assert.deepEqual(options?.headers, { Authorization: `Bearer ${access.accessToken}` });
+  mock.mock.mockImplementation(async () => new Response(null, { status: 409 }));
+  await assert.rejects(retryProjectEvaluation(access), /déjà en cours/);
+  mock.mock.mockImplementation(async () => Response.json({ id: 'autre', status: 'accepted' }));
+  await assert.rejects(retryProjectEvaluation(access), /invalide/);
 });
 
 test('accepte les trois états et refuse les réponses malformées', async (t) => {

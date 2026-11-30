@@ -1,4 +1,5 @@
 import type { ProjectAccess } from './projectApi';
+import { isMockState, type MockState } from './mockChat.ts';
 
 export type ChatMessage = { role: 'user' | 'assistant'; content: string };
 export type ChatData = {
@@ -14,6 +15,8 @@ export type ChatData = {
     description: string;
   };
   messages: ChatMessage[];
+  mock?: true;
+  state?: MockState;
 };
 
 function endpoint(access: ProjectAccess) {
@@ -45,7 +48,8 @@ export async function loadChat(access: ProjectAccess, signal: AbortSignal): Prom
         (item: unknown) => item && typeof item === 'object' && 'role' in item &&
           (item.role === 'user' || item.role === 'assistant') &&
           'content' in item && typeof item.content === 'string',
-      )) throw new Error('Conversation invalide.');
+      ) || ('mock' in data && (data.mock !== true || !('state' in data) || !isMockState(data.state))))
+    throw new Error('Conversation invalide.');
   return {
     project: {
       market: data.project.market,
@@ -59,6 +63,8 @@ export async function loadChat(access: ProjectAccess, signal: AbortSignal): Prom
       description: data.project.description,
     },
     messages: data.messages,
+    ...('mock' in data && data.mock === true && 'state' in data && isMockState(data.state)
+      ? { mock: true as const, state: data.state } : {}),
   };
 }
 

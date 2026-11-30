@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadChat, sendChatMessage } from '../src/lib/chat.ts';
+import { sendMockChat } from '../src/lib/mockChat.ts';
 
 const access = { id: '550e8400-e29b-41d4-a716-446655440000', accessToken: 'a'.repeat(43) };
 const project = {
@@ -19,6 +20,24 @@ test('charge le brief et les messages avec le jeton du projet', async (t) => {
   assert.equal(options?.cache, 'no-store');
   fetchMock.mock.mockImplementation(async () => Response.json({ project, messages: [{ role: 'system', content: 'x' }] }));
   await assert.rejects(loadChat(access, new AbortController().signal), /invalide/);
+});
+
+test('envoie une interaction simulée et refuse un patch invalide', async (t) => {
+  const mock = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    reply: 'Noté.', patch: { saveur: 'peche' }, references: [], events: [],
+    next_question: null, lead_score: { value: null, tier: null, raison: 'Simulé' },
+  }));
+  const result = await sendMockChat(access, 'Une pêche', 'chat');
+  assert.deepEqual(result.patch, { saveur: 'peche' });
+  assert.deepEqual(JSON.parse(String(mock.mock.calls[0].arguments[1]?.body)), {
+    message: 'Une pêche', trigger: 'chat',
+  });
+  mock.mock.mockImplementation(async () => Response.json({
+    reply: 'Noté.', patch: { sliders: { sucre: 101, acidite: 50, floral: 50 } },
+    references: [], events: [], next_question: null,
+    lead_score: { value: null, tier: null, raison: 'Simulé' },
+  }));
+  await assert.rejects(sendMockChat(access, 'test', 'chat'), /invalide/);
 });
 
 test('envoie un message et rejette une réponse IA invalide ou une erreur HTTP', async (t) => {

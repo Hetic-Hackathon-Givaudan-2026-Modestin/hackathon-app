@@ -19,9 +19,10 @@ hôte, port 8000, ainsi qu'Ollama. Dans le Dev Container, l'adresse du service e
 variable manuellement, car modifier `api/.env.example` ne le met pas à jour.
 Si le service exige une clé, configurez aussi `SCORING_API_KEY` avec sa clé.
 Redémarrez `npm run dev` après modification de la configuration.
-Pour la démonstration du chat, démarrez le service IA avec
-`COLLECTION_NAME=givbot-demo` et vérifiez que son endpoint `/health` indique
-une collection non vide. La collection doit avoir été indexée au préalable.
+Si l'API Node tourne directement sur la même machine que le service data,
+utilisez plutôt `http://127.0.0.1:8000`. Vérifiez `/health` sur le service data.
+Pour utiliser ce service pour le scoring et le chat, ne définissez ni
+`SCORING_PROVIDER=claude` ni `CHAT_PROVIDER=mock`.
 
 Le parcours projet, sans compte, est sur `/` : après les informations générales
 (dont « avez-vous déjà travaillé avec Givaudan ? »), GivBot pose successivement
@@ -32,6 +33,10 @@ structuré est envoyé à notre API, qui affiche ensuite le statut accepté, ref
 ou en attente.
 Les projets acceptés peuvent ouvrir le chat avec GivBot ; la suite du parcours
 de refus reste à définir. Les critères sont provisoires.
+Le questionnaire utilise un fond WebGL décoratif avec un dégradé CSS de secours.
+Les animations sont désactivées si le navigateur demande une réduction des
+mouvements. À l’acceptation d’un projet, un feu d’artifice bref accompagne la
+transition de couleur.
 
 Le navigateur conserve localement l'identifiant et le jeton du dernier projet
 pour retrouver son statut après fermeture ou rechargement. Un nouvel envoi
@@ -51,18 +56,29 @@ statut. Le contrat de scoring (`POST /score`, réponse `{ "score": n }`) est
 provisoire. Le nom, l'email et l'entreprise ne sont pas transmis au scoring ;
 les nouvelles réponses de brief le sont. À titre provisoire, un projet à moins
 ou égal à 100 kg d'arôme/an positionné entrée de gamme, ou à partir de 5 000 kg/an
-positionné premium, perd 10 points. Le budget €/kg est transmis comme contexte
-et n'ajoute pas de points à lui seul. Ces seuils et pénalités sont à faire
+positionné premium, perd 10 points. Le service data tient aussi compte du budget
+et du volume annuel. Ces seuils et pénalités sont à faire
 valider par l'équipe métier. Après mise à jour, relancez
 `npm run build` puis `npm run migrate -w api`.
+La quantité par commande n'étant pas demandée, `quantity` est envoyée à `null` ;
+le volume annuel est transmis séparément. Les choix d'avancement et de délai
+correspondent au barème data. Les anciens projets en attente avec un avancement
+ou un délai ambigu ne sont pas rescorrés automatiquement : leur clarification
+nécessite une intervention ; une simple relance ne suffit pas.
 
-L'évaluation est synchrone et attend au plus 120 secondes. En cas de délai
-dépassé ou d'erreur, le projet reste en attente : aucun réessai automatique
-n'est actuellement prévu. Les scores et critères sont provisoires et destinés
+L'évaluation initiale est synchrone et attend au plus 120 secondes. En cas de
+délai dépassé ou d'erreur, le projet reste en attente. L'API programme jusqu'à
+deux réévaluations automatiques, chacune au moins une minute après l'échec
+précédent, tant que l'API fonctionne ; leur programmation est conservée après
+un redémarrage. L'utilisateur peut aussi relancer manuellement l'évaluation du
+même projet avec son jeton et actualiser son statut. Deux évaluations d'un même
+projet ne sont pas exécutées simultanément. La migration programme également les
+projets déjà en attente. Le mode démo désactive les réévaluations.
+Les scores et critères sont provisoires et destinés
 à la démonstration ; ils ne constituent pas une décision métier validée.
-Le service IA local effectue jusqu'à trois tentatives d'extraction en demandant
-au modèle de corriger ses réponses invalides ; il renvoie une erreur si aucune
-réponse n'est vérifiable.
+Le service data indique que ses règles de scoring ne sont pas validées et
+nécessitent une validation humaine ; le résultat automatique ne remplace pas
+cette validation.
 
 Pour une démonstration, il est possible de remplacer temporairement uniquement le
 scoring par Claude : ajoutez `SCORING_PROVIDER=claude` et
@@ -82,11 +98,32 @@ uniquement si son statut est accepté. La description du projet et les messages
 sont transmis au service IA : évitez d'y saisir des informations sensibles.
 Les messages sont enregistrés dans PostgreSQL et l'historique du service IA est
 lié au projet. La base documentaire de l'IA doit être chargée pour répondre.
+Le service data actuel accepte le brief dans `context` mais ne l'exploite pas :
+ne supposez pas que le chat connaît les réponses du questionnaire.
 Le contenu, les références et l'aperçu sensoriel sont fictifs ; la fiche et la
 commande ne sont pas disponibles. Relancez la migration après mise à jour.
 En cas d'erreur après l'envoi, actualisez la conversation avant de réessayer :
 le service IA et PostgreSQL tiennent chacun un historique, qui peut diverger
 si une réponse est perdue ou si l'enregistrement échoue.
+
+### Chat simulé sans service IA
+
+Pour travailler sur le chat en attendant l'équipe data, ajoutez
+`CHAT_PROVIDER=mock` dans `api/.env`, puis redémarrez l'API. Ce mode est interdit
+avec `NODE_ENV=production` et n'affecte pas le scoring : le chat reste réservé
+aux projets acceptés. En démonstration uniquement, `DEMO_ACCEPT_PROJECTS=true`
+permet d'accéder au chat sans évaluation. Avant de le lancer sur une base
+existante, exécutez `npm run build` puis `npm run migrate -w api`.
+
+Le mock est local et déterministe : il reconnaît quelques mots (pêche, fraise,
+citron, vanille, fraîcheur, adolescents, Bio, Halal et sans sucre). Il ne
+comprend pas les négations et ne remplace pas l'IA. Les curseurs et le brief
+simulés sont enregistrés pour le projet ; l'historique simulé est séparé du
+chat réel. Aucune référence, aucun événement de laboratoire ni score commercial
+ne sont inventés : les listes sont vides et le score est indéfini. Le contrat
+structuré du mock est provisoire ; sa sortie contient `reply`, `patch`,
+`references`, `events`, `next_question` et `lead_score`. Pour retrouver le chat
+réel, retirez `CHAT_PROVIDER` et redémarrez l'API.
 
 L'ancienne démo reste sur `/demo`. Les routes `/api/users` et `/api/session`
 existent toujours côté API mais ne sont plus utilisées par le front.

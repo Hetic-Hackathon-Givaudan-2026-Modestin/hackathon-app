@@ -22,6 +22,31 @@ function criteriaFor(project: ProjectInput): Criteria {
   return criteria;
 }
 
+function dataCriteriaFor(project: ProjectInput) {
+  const stages: Record<string, string | null> = {
+    idea: 'Idée',
+    'research-development': 'Recherche et développement',
+    testing: 'Prototype',
+    validation: 'Validation',
+    industrialisation: 'Industrialisation',
+    unknown: null,
+  };
+  const timings: Record<string, string | null> = {
+    'under-3-months': 'Moins de 3 mois',
+    '3-6-months': '3 à 6 mois',
+    '6-12-months': '6 à 12 mois',
+    'over-12-months': 'Plus de 12 mois',
+    '1-2-years': 'Plus de 12 mois',
+    'over-2-years': 'Plus de 12 mois',
+    unknown: null,
+  };
+  const projectStage = stages[project.projectStage];
+  const launchTiming = timings[project.launchTiming];
+  if (projectStage === undefined || launchTiming === undefined)
+    throw new Error('Scoring : ancien stade ou délai ambigu, clarification nécessaire.');
+  return { ...criteriaFor(project), quantity: null, projectStage, launchTiming };
+}
+
 // Claude ajoute parfois une balise Markdown ou une phrase autour du JSON malgré la consigne.
 function extractJsonObject(text: string): string {
   const start = text.indexOf('{');
@@ -54,7 +79,7 @@ export function createScorer(baseUrl: string | undefined, apiKey = ''): Scorer {
         'Content-Type': 'application/json',
         ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
       },
-      body: JSON.stringify(criteriaFor(project)),
+      body: JSON.stringify(dataCriteriaFor(project)),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!response.ok) throw new Error(`Scoring : HTTP ${response.status}`);

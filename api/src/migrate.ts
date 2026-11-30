@@ -19,6 +19,8 @@ try {
     '003-projects.sql',
     '004-project-chat.sql',
     '005-guided-project-brief.sql',
+    '006-project-evaluation-retry.sql',
+    '007-mock-chat-state.sql',
   ]) {
     const migration = await readFile(
       new URL(`../../db/migrations/${name}`, import.meta.url),
