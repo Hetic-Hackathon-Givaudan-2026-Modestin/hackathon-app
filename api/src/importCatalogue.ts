@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { parse } from 'csv-parse/sync';
 import pg from 'pg';
+import { createDatabasePool } from './database.js';
 
 const columns = [
   'ref', 'nom', 'famille', 'role', 'naturel', 'vegan', 'halal', 'casher',
@@ -98,10 +99,9 @@ async function main() {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
-  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL est requis pour importer le catalogue.');
   if (process.argv.length !== 3) throw new Error('Indiquez le chemin du fichier CSV à importer.');
   const csv = await readFile(process.argv[2]!, 'utf8');
-  const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+  const db = createDatabasePool();
   try {
     console.log(`Catalogue : ${await importCatalogue(db, csv)} références importées ou mises à jour.`);
   } finally {

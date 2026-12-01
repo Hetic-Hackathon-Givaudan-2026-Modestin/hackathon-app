@@ -3,3 +3,4 @@ node_modules/
 dist/
 .env
 /aromes_laitiers_knowde.csv
+/api/supabase-ca.crt

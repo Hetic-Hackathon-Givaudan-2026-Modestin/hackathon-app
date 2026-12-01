@@ -14,7 +14,7 @@ const projectFields = `id, status, full_name AS "fullName", company, role, email
   launch_timing AS "launchTiming", worked_with_givaudan AS "workedWithGivaudan", description`;
 
 async function evaluateLocked(
-  client: pg.PoolClient, project: LockedProject, score: Scorer, automatic: boolean,
+  client: pg.PoolClient, project: LockedProject, score: Scorer, automatic: boolean, simulated: boolean,
 ): Promise<'pending' | 'accepted' | 'rejected'> {
   let value: number;
   try {
@@ -38,15 +38,15 @@ async function evaluateLocked(
   await client.query(
     `UPDATE projects SET status = $2, score = $3, decision_reason = 'score',
        decided_at = now(), evaluation_retry_at = NULL,
-       evaluation_auto_attempts = evaluation_auto_attempts + $4
+       evaluation_auto_attempts = evaluation_auto_attempts + $4, score_simulated = $5
      WHERE id = $1`,
-    [project.id, status, value, automatic ? 1 : 0],
+    [project.id, status, value, automatic ? 1 : 0, simulated],
   );
   return status;
 }
 
 export async function retryProject(
-  db: pg.Pool, score: Scorer, id: string, tokenHash: string,
+  db: pg.Pool, score: Scorer, id: string, tokenHash: string, simulated = false,
 ): Promise<
   { status: 'pending' | 'accepted' | 'rejected'; score: number | null } |
   'unauthorized' | 'conflict'
@@ -72,7 +72,7 @@ export async function retryProject(
       await client.query('ROLLBACK');
       return rows[0] ? 'conflict' : 'unauthorized';
     }
-    const status = await evaluateLocked(client, rows[0], score, false);
+    const status = await evaluateLocked(client, rows[0], score, false, simulated);
     const { rows: resultRows } = await client.query<{ score: number | null }>(
       'SELECT score FROM projects WHERE id = $1',
       [id],
@@ -87,7 +87,7 @@ export async function retryProject(
   }
 }
 
-export async function retryNextProject(db: pg.Pool, score: Scorer): Promise<boolean> {
+export async function retryNextProject(db: pg.Pool, score: Scorer, simulated = false): Promise<boolean> {
   const client = await db.connect();
   try {
     await client.query('BEGIN');
@@ -103,7 +103,7 @@ export async function retryNextProject(db: pg.Pool, score: Scorer): Promise<bool
       await client.query('COMMIT');
       return false;
     }
-    await evaluateLocked(client, rows[0], score, true);
+    await evaluateLocked(client, rows[0], score, true, simulated);
     await client.query('COMMIT');
     return true;
   } catch (error) {
@@ -114,13 +114,13 @@ export async function retryNextProject(db: pg.Pool, score: Scorer): Promise<bool
   }
 }
 
-export function startEvaluationRetries(db: pg.Pool, score: Scorer): () => void {
+export function startEvaluationRetries(db: pg.Pool, score: Scorer, simulated = false): () => void {
   let running = false;
   const run = async () => {
     if (running) return;
     running = true;
     try {
-      while (await retryNextProject(db, score)) { /* Process due projects. */ }
+      while (await retryNextProject(db, score, simulated)) { /* Process due projects. */ }
     } catch (error) {
       console.error('Traitement des réévaluations impossible', error);
     } finally {

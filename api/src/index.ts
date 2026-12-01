@@ -3,19 +3,19 @@ import pg from 'pg';
 import { hashPassword, parseRegistration } from './registration.js';
 import { authRouter } from './auth.js';
 import { projectsRouter } from './projects.js';
-import { createClaudeScorer, createScorer } from './scoring.js';
+import { createClaudeScorer, createScorer, mockScorer } from './scoring.js';
 import { chatRouter, createChatService } from './chat.js';
 import { startEvaluationRetries } from './evaluationRetry.js';
+import { createDatabasePool } from './database.js';
 
 // En dev, la configuration vient de api/.env ; en production, de l'hébergeur
 try {
   process.loadEnvFile();
-} catch {
-  // Pas de .env : on garde l'environnement tel quel
+} catch (error) {
+  if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
 }
 
 const {
-  DATABASE_URL,
   AI_BASE_URL,
   AI_MODEL,
   AI_API_KEY = '',
@@ -26,11 +26,12 @@ const {
   ANTHROPIC_MODEL,
   DEMO_ACCEPT_PROJECTS,
   CHAT_PROVIDER,
+  ALLOW_SIMULATED_AI_IN_PRODUCTION,
   NODE_ENV,
 } = process.env;
 const PORT = Number(process.env.PORT ?? 3000);
 
-const db = new pg.Pool({ connectionString: DATABASE_URL });
+const db = createDatabasePool();
 const app = express();
 
 app.use('/api/users', express.json({ strict: false }));
@@ -87,17 +88,21 @@ app.post('/api/users', async (req, res) => {
 app.use(express.json());
 
 app.use('/api', authRouter(db));
-const scorer = SCORING_PROVIDER === 'claude'
+if (SCORING_PROVIDER && !['claude', 'mock'].includes(SCORING_PROVIDER))
+  throw new Error('SCORING_PROVIDER invalide : utilisez claude, mock ou laissez la variable vide.');
+if (CHAT_PROVIDER && CHAT_PROVIDER !== 'mock')
+  throw new Error('CHAT_PROVIDER invalide : utilisez mock ou laissez la variable vide.');
+if (NODE_ENV === 'production' && (SCORING_PROVIDER === 'mock' || CHAT_PROVIDER === 'mock') &&
+    ALLOW_SIMULATED_AI_IN_PRODUCTION !== 'true')
+  throw new Error('La simulation en production exige ALLOW_SIMULATED_AI_IN_PRODUCTION=true.');
+const scorer = SCORING_PROVIDER === 'mock' ? mockScorer : SCORING_PROVIDER === 'claude'
   ? createClaudeScorer(ANTHROPIC_API_KEY, ANTHROPIC_MODEL)
   : createScorer(SCORING_BASE_URL, SCORING_API_KEY);
 const demoMode = DEMO_ACCEPT_PROJECTS === 'true';
 if (demoMode) console.warn('MODE DÉMO : projets acceptés sans évaluation. Ne pas utiliser en production.');
-if (!demoMode) startEvaluationRetries(db, scorer);
-app.use('/api', projectsRouter(db, scorer, demoMode));
-if (CHAT_PROVIDER && CHAT_PROVIDER !== 'mock')
-  throw new Error('CHAT_PROVIDER invalide : utilisez mock ou laissez la variable vide.');
-if (CHAT_PROVIDER === 'mock' && NODE_ENV === 'production')
-  throw new Error('Le chat simulé est interdit en production.');
+if (SCORING_PROVIDER === 'mock') console.warn('MODE SIMULÉ : score fictif, sans appel au service IA.');
+if (!demoMode && SCORING_PROVIDER !== 'mock') startEvaluationRetries(db, scorer);
+app.use('/api', projectsRouter(db, scorer, demoMode, SCORING_PROVIDER === 'mock'));
 if (CHAT_PROVIDER === 'mock') console.warn('MODE DÉMO : chat simulé, sans appel au service IA.');
 app.use('/api', chatRouter(db, createChatService(SCORING_BASE_URL, SCORING_API_KEY), CHAT_PROVIDER === 'mock'));
 

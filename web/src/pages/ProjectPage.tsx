@@ -58,6 +58,7 @@ export function ProjectPage() {
   const [access, setAccess] = useState<ProjectAccess | null>(null);
   const [status, setStatus] = useState<ProjectStatus>();
   const [score, setScore] = useState<number | null>(null);
+  const [scoreSimulated, setScoreSimulated] = useState(false);
   const [message, setMessage] = useState('');
   const [storageWarning, setStorageWarning] = useState('');
   const [restoreVersion, setRestoreVersion] = useState(0);
@@ -88,6 +89,7 @@ export function ProjectPage() {
       (result) => {
         setStatus(result.status);
         setScore(result.score);
+        setScoreSimulated(result.scoreSimulated === true);
         setFlow('done');
       },
       () => {
@@ -154,6 +156,7 @@ export function ProjectPage() {
       setAccess({ id: created.id, accessToken: created.accessToken });
       setStatus(created.status);
       setScore(created.score);
+      setScoreSimulated(created.scoreSimulated === true);
       try {
         saveProjectAccess(window.localStorage, created);
         setStorageWarning('');
@@ -190,6 +193,7 @@ export function ProjectPage() {
       setAnimateAcceptance(status === 'pending' && result.status === 'accepted');
       setStatus(result.status);
       setScore(result.score);
+      setScoreSimulated(result.scoreSimulated === true);
       setFlow('done');
     } catch {
       setFlow('restore-error');
@@ -207,6 +211,7 @@ export function ProjectPage() {
       setAnimateAcceptance(result.status === 'accepted');
       setStatus(result.status);
       setScore(result.score);
+      setScoreSimulated(result.scoreSimulated === true);
       if (result.status === 'pending')
         setMessage('L’évaluation est toujours indisponible. Vous pourrez réessayer plus tard.');
     } catch (error) {
@@ -466,12 +471,14 @@ export function ProjectPage() {
           </p>
           {score !== null && (
             <div className="project__score">
-              <p className="project__score-label">Votre score final</p>
+              <p className="project__score-label">{scoreSimulated ? 'Score simulé' : 'Votre score final'}</p>
               <p className="project__score-number">
                 <strong>{score}</strong><span> / 100</span>
               </p>
               <p className="project__score-note">
-                Barème provisoire, incluant la pénalité éventuelle.
+                {scoreSimulated
+                  ? 'Résultat fictif de démonstration, sans décision métier.'
+                  : 'Barème provisoire, incluant la pénalité éventuelle.'}
               </p>
             </div>
           )}

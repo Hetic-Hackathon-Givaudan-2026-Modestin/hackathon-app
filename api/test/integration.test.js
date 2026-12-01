@@ -3,6 +3,7 @@ import { randomUUID, scryptSync } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import net from 'node:net';
 import { once } from 'node:events';
@@ -11,16 +12,33 @@ import { test } from 'node:test';
 import pg from 'pg';
 import express from 'express';
 import { projectsRouter } from '../dist/projects.js';
-import { createClaudeScorer, createScorer } from '../dist/scoring.js';
+import { createClaudeScorer, createScorer, mockScorer } from '../dist/scoring.js';
 import { retryNextProject, startEvaluationRetries } from '../dist/evaluationRetry.js';
 import { chatRouter } from '../dist/chat.js';
 import { importCatalogue, parseCatalogue } from '../dist/importCatalogue.js';
 import { assertProductionSchema, validateProductionDatabaseUrl } from '../dist/productionMigration.js';
+import { createDatabasePool } from '../dist/database.js';
 
 const execFileAsync = promisify(execFile);
 
 const catalogueHeader = 'ref;nom;famille;role;naturel;vegan;halal;casher;dosage_boisson_lactee;notes;profil_knowde';
 const catalogueRow = 'TEST-1;"Arôme; fictif";Fraise;Arôme;True;False;True;True;0.1 %;;profil fictif';
+
+test('la connexion Supabase utilise le schéma privé et exige TLS et son certificat', async () => {
+  const env = {
+    DATABASE_TARGET: 'supabase',
+    SUPABASE_DATABASE_URL: 'postgresql://user:password@db.example/app?sslmode=verify-full',
+    NODE_EXTRA_CA_CERTS: fileURLToPath(new URL('../package.json', import.meta.url)),
+  };
+  const db = createDatabasePool(env);
+  assert.equal(db.options.options, '-c search_path=hackathon_private,pg_catalog');
+  await db.end();
+  assert.throws(() => createDatabasePool({ ...env, SUPABASE_DATABASE_URL: 'postgresql://user:password@db.example/app' }), /verify-full/);
+  assert.throws(() => createDatabasePool({ ...env, SUPABASE_DATABASE_URL: '', DATABASE_URL: 'postgres://localhost/app' }), /SUPABASE_DATABASE_URL/);
+  assert.throws(() => createDatabasePool({ ...env, NODE_EXTRA_CA_CERTS: '' }), /NODE_EXTRA_CA_CERTS/);
+  assert.throws(() => createDatabasePool({ ...env, NODE_EXTRA_CA_CERTS: 'certificat-inexistant' }), /inaccessible/);
+  assert.throws(() => createDatabasePool({ ...env, DATABASE_TARGET: 'invalide' }), /DATABASE_TARGET/);
+});
 
 test('la migration de production exige TLS vérifié et un schéma privé', async () => {
   validateProductionDatabaseUrl('postgresql://user:password@db.example/app?sslmode=verify-full');
@@ -95,6 +113,12 @@ test('le scoring utilise un délai de 120 secondes et signale les erreurs', asyn
   assert.equal(timeout.mock.calls[0].arguments[0], 120_000);
   fetchMock.mock.mockImplementation(async () => { throw new Error('Délai dépassé'); });
   await assert.rejects(score(project), /Délai dépassé/);
+});
+
+test('le scoring simulé accepte aussi les projets soumis à la pénalité provisoire', async () => {
+  assert.equal(await mockScorer({ annualVolumeKg: null, positioning: 'mid' }), 75);
+  assert.equal(await mockScorer({ annualVolumeKg: 100, positioning: 'entry' }), 65);
+  assert.equal(await mockScorer({ annualVolumeKg: 5000, positioning: 'premium' }), 65);
 });
 
 test('le scoring data traduit les choix sans inventer les anciennes réponses ambiguës', async (t) => {
@@ -222,6 +246,38 @@ test('le mode démo accepte sans scoring et ne modifie pas le comportement norma
   }
 });
 
+test('un score simulé est marqué lors de la création du projet', async () => {
+  const project = {
+    fullName: 'Test', company: 'Exemple', email: 'test@example.com',
+    role: 'marketing', salesZone: 'europe', market: 'agro',
+    positioning: 'entry', productType: 'boisson', budgetPerKg: 5,
+    annualVolumeKg: 100, projectStage: 'testing', launchTiming: '6-12-months',
+    workedWithGivaudan: false,
+  };
+  let saved;
+  const db = { query: async (_sql, values) => {
+    saved = values;
+    return { rows: [{ id: 'test', status: values[16] }] };
+  } };
+  const app = express();
+  app.use(express.json());
+  app.use('/api', projectsRouter(db, mockScorer, false, true));
+  const server = http.createServer(app);
+  const port = await listen(server);
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/api/projects`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(project),
+    });
+    const body = await response.json();
+    assert.equal(body.status, 'accepted');
+    assert.equal(body.score, 65);
+    assert.equal(body.scoreSimulated, true);
+    assert.equal(saved[19], true);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
 async function listen(server) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -288,6 +344,14 @@ test('API : base PostgreSQL et service IA simulé', { timeout: 60000 }, async (t
       }
       const preserved = await db.query('SELECT question, answer FROM questions');
       assert.deepEqual(preserved.rows, [{ question: 'existant', answer: 'conservé' }]);
+      await db.query('BEGIN');
+      try {
+        await db.query('DROP TABLE questions');
+        await db.query(await readFile(new URL('../../db/migrations/009-questions.sql', import.meta.url), 'utf8'));
+        await db.query("INSERT INTO questions (question, answer) VALUES ('nouveau', 'réponse')");
+      } finally {
+        await db.query('ROLLBACK');
+      }
       await db.query('DELETE FROM questions');
       const legacyId = legacy.rows[0].id;
       const scheduled = await db.query('SELECT evaluation_retry_at FROM projects WHERE id = $1', [legacyId]);
@@ -390,6 +454,7 @@ test('API : base PostgreSQL et service IA simulé', { timeout: 60000 }, async (t
       env: {
         ...process.env,
         DATABASE_URL: databaseUrl.toString(),
+        DATABASE_TARGET: 'local',
         AI_BASE_URL: `http://127.0.0.1:${mockPort}/v1`,
         AI_MODEL: 'test-model',
         AI_API_KEY: 'test-key',
@@ -674,6 +739,33 @@ test('API : base PostgreSQL et service IA simulé', { timeout: 60000 }, async (t
         await db.end();
       }
     };
+
+    await t.test('conserve le marqueur de simulation après rechargement du projet', async () => {
+      const db = new pg.Pool({ connectionString: databaseUrl.toString() });
+      const app = express();
+      app.use(express.json());
+      app.use('/api', projectsRouter(db, mockScorer, false, true));
+      const server = http.createServer(app);
+      const port = await listen(server);
+      try {
+        const createdResponse = await fetch(`http://127.0.0.1:${port}/api/projects`, {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(project),
+        });
+        const created = await createdResponse.json();
+        assert.equal(createdResponse.status, 201);
+        assert.equal(created.scoreSimulated, true);
+        const response = await fetch(`http://127.0.0.1:${port}/api/projects/${created.id}`, {
+          headers: { authorization: `Bearer ${created.accessToken}` },
+        });
+        const restored = await response.json();
+        assert.equal(restored.scoreSimulated, true);
+        assert.equal(restored.score, 75);
+      } finally {
+        await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+        await db.end();
+      }
+    });
 
     await t.test('accepte un projet dont le score atteint 65', async () => {
       scoringResponse = { status: 200, body: { score: 65 } };

@@ -15,7 +15,7 @@ type Status = 'pending' | 'accepted' | 'rejected';
 const hash = (token: string) =>
   createHash('sha256').update(token).digest('hex');
 
-export function projectsRouter(db: pg.Pool, score: Scorer, demoMode = false): Router {
+export function projectsRouter(db: pg.Pool, score: Scorer, demoMode = false, simulatedScore = false): Router {
   const router = Router();
   const attempts = new Map<string, { count: number; expires: number }>();
   const retryAttempts = new Map<string, { count: number; expires: number }>();
@@ -79,11 +79,11 @@ export function projectsRouter(db: pg.Pool, score: Scorer, demoMode = false): Ro
       `INSERT INTO projects (access_token_hash, full_name, company, role, email,
          sales_zone, market, product_type, quantity, positioning, budget_per_kg,
          annual_volume_kg, project_stage, launch_timing, worked_with_givaudan,
-         description, status, score, decision_reason, decided_at, evaluation_retry_at)
+         description, status, score, decision_reason, decided_at, evaluation_retry_at, score_simulated)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
          $15, $16, $17, $18, $19,
          CASE WHEN $17 = 'pending' THEN NULL ELSE now() END,
-         CASE WHEN $17 = 'pending' THEN now() + interval '1 minute' ELSE NULL END)
+         CASE WHEN $17 = 'pending' THEN now() + interval '1 minute' ELSE NULL END, $20)
        RETURNING id, status`,
       [
         hash(token),
@@ -105,12 +105,14 @@ export function projectsRouter(db: pg.Pool, score: Scorer, demoMode = false): Ro
         status,
         projectScore,
         reason,
+        simulatedScore && projectScore !== null,
       ],
     );
     res.status(201).json({
       id: rows[0].id,
       status: rows[0].status,
       score: projectScore,
+      ...(simulatedScore && projectScore !== null ? { scoreSimulated: true } : {}),
       accessToken: token,
       ...(demoMode ? { demoMode: true } : {}),
     });
@@ -141,7 +143,7 @@ export function projectsRouter(db: pg.Pool, score: Scorer, demoMode = false): Ro
     }
     entry.count += 1;
     retryAttempts.set(ip, entry);
-    const result = await retryProject(db, score, id, hash(match[1]!));
+    const result = await retryProject(db, score, id, hash(match[1]!), simulatedScore);
     if (result === 'unauthorized') {
       res.status(401).json({ error: 'Accès au projet refusé.' });
       return;
@@ -150,7 +152,7 @@ export function projectsRouter(db: pg.Pool, score: Scorer, demoMode = false): Ro
       res.status(409).json({ error: 'Le projet est déjà évalué ou son évaluation est en cours.' });
       return;
     }
-    res.json({ id, ...result });
+    res.json({ id, ...result, ...(simulatedScore && result.score !== null ? { scoreSimulated: true } : {}) });
   });
 
   router.get('/projects/:id', async (req, res) => {
@@ -162,7 +164,7 @@ export function projectsRouter(db: pg.Pool, score: Scorer, demoMode = false): Ro
       return;
     }
     const { rows } = await db.query(
-      'SELECT id, status, score, access_token_hash, created_at AS "createdAt" FROM projects WHERE id = $1',
+      'SELECT id, status, score, score_simulated, access_token_hash, created_at AS "createdAt" FROM projects WHERE id = $1',
       [id],
     );
     const row = rows[0];
@@ -172,7 +174,8 @@ export function projectsRouter(db: pg.Pool, score: Scorer, demoMode = false): Ro
       res.status(401).json({ error: 'Accès au projet refusé.' });
       return;
     }
-    res.json({ id: row.id, status: row.status, score: row.score, createdAt: row.createdAt });
+    res.json({ id: row.id, status: row.status, score: row.score, createdAt: row.createdAt,
+      ...(row.score_simulated ? { scoreSimulated: true } : {}) });
   });
 
   return router;

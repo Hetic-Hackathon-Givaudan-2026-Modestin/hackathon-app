@@ -10,7 +10,18 @@
 
 1. Clonez le dépôt et ouvrez le dossier dans VS Code.
 2. Lancez **Dev Containers: Reopen in Container** depuis la palette de commandes. À la création du conteneur, les dépendances sont installées et `api/.env` est copié depuis `api/.env.example`. Si ce fichier existait déjà, retirez ses anciennes variables `AI_*` qui visaient le conteneur Ollama local.
-3. Dans le terminal du conteneur, lancez `npm run build`, puis `npm run migrate -w api` (les migrations sont relançables et conservent les données existantes). Lancez ensuite `npm run dev` et ouvrez [http://localhost:5173](http://localhost:5173).
+3. Configurez `SUPABASE_DATABASE_URL` dans `api/.env` avec l'URL Supabase du pooler de
+   session et le paramètre `?sslmode=verify-full`. Copiez le certificat racine
+   téléchargé depuis Supabase dans `api/supabase-ca.crt` : ce fichier est ignoré
+   par Git. Reconstruisez le Dev Container après modification de Compose, puis
+   lancez `npm run dev` et ouvrez [http://localhost:5173](http://localhost:5173).
+
+L'API locale utilise la **base Supabase de production** et son schéma
+`hackathon_private` : les projets, messages et réévaluations modifient les
+données en ligne. Ne lancez pas de tests ou d'imports de démonstration sur cette
+base. Le certificat et le nom d'hôte PostgreSQL sont vérifiés. Le conteneur ne
+lance plus les migrations au démarrage ; elles passent par la CI sur `preprod`.
+La base PostgreSQL Compose reste disponible uniquement pour les tests isolés.
 
 Pour le scoring en local, démarrez séparément votre service IA sur la machine
 hôte, port 8000, ainsi qu'Ollama. Dans le Dev Container, l'adresse du service est
@@ -45,12 +56,14 @@ attendant la confirmation des droits. Il contient des relevés manuels Knowde,
 pas des données officielles Givaudan. Ne pas publier ni diffuser ces données
 avant autorisation. L'import n'est pas lancé automatiquement par Compose.
 
-Après compilation et migration, depuis le Dev Container :
+Après confirmation des droits, importez uniquement dans une base de
+démonstration isolée ; ne lancez pas cette commande sur la base de production.
+Depuis le Dev Container, après migration de cette base de démonstration :
 
 ```sh
 npm run build -w api
-npm run migrate -w api
-npm run import:catalogue -w api -- /workspace/aromes_laitiers_knowde.csv
+DATABASE_TARGET=local DATABASE_URL=postgres://app:app@db:5432/app npm run migrate -w api
+DATABASE_TARGET=local DATABASE_URL=postgres://app:app@db:5432/app npm run import:catalogue -w api -- /workspace/aromes_laitiers_knowde.csv
 ```
 
 Le CSV UTF-8 séparé par des points-virgules doit contenir les colonnes du fichier
@@ -106,11 +119,10 @@ Avant le premier déploiement :
 La migration force le `search_path` sur `hackathon_private,pg_catalog` et refuse
 de démarrer si TLS vérifié n'est pas demandé, si les rôles `anon` ou
 `authenticated` ont accès au schéma ou si le rôle de migration ne peut pas y
-créer des objets. Pour le futur déploiement de l'API, configurez le même
-`search_path` sur sa connexion et un rôle disposant des droits nécessaires ;
-le workflow ne déploie ni l'API ni le front. Les anciennes routes `/api/questions`
-nécessitent la table de démonstration `questions` issue de `db/init`, qui n'est
-pas créée par ces migrations.
+créer des objets. L'API locale utilise le même `search_path` ; son rôle doit
+disposer des droits nécessaires. Le workflow ne déploie ni l'API ni le front.
+La migration 009 crée aussi la table utilisée par les anciennes routes
+`/api/questions`, sans importer les données de démonstration locales.
 
 Le navigateur conserve localement l'identifiant et le jeton du dernier projet
 pour retrouver son statut après fermeture ou rechargement. Un nouvel envoi
@@ -132,8 +144,7 @@ les nouvelles réponses de brief le sont. À titre provisoire, un projet à moin
 ou égal à 100 kg d'arôme/an positionné entrée de gamme, ou à partir de 5 000 kg/an
 positionné premium, perd 10 points. Le service data tient aussi compte du budget
 et du volume annuel. Ces seuils et pénalités sont à faire
-valider par l'équipe métier. Après mise à jour, relancez
-`npm run build` puis `npm run migrate -w api`.
+valider par l'équipe métier. Les migrations de production passent par la CI.
 La quantité par commande n'étant pas demandée, `quantity` est envoyée à `null` ;
 le volume annuel est transmis séparément. Les choix d'avancement et de délai
 correspondent au barème data. Les anciens projets en attente avec un avancement
@@ -175,19 +186,30 @@ lié au projet. La base documentaire de l'IA doit être chargée pour répondre.
 Le service data actuel accepte le brief dans `context` mais ne l'exploite pas :
 ne supposez pas que le chat connaît les réponses du questionnaire.
 Le contenu, les références et l'aperçu sensoriel sont fictifs ; la fiche et la
-commande ne sont pas disponibles. Relancez la migration après mise à jour.
+commande ne sont pas disponibles. Les migrations de production passent par la CI.
 En cas d'erreur après l'envoi, actualisez la conversation avant de réessayer :
 le service IA et PostgreSQL tiennent chacun un historique, qui peut diverger
 si une réponse est perdue ou si l'enregistrement échoue.
 
-### Chat simulé sans service IA
+### Scoring et chat simulés sans service IA
 
-Pour travailler sur le chat en attendant l'équipe data, ajoutez
-`CHAT_PROVIDER=mock` dans `api/.env`, puis redémarrez l'API. Ce mode est interdit
-avec `NODE_ENV=production` et n'affecte pas le scoring : le chat reste réservé
-aux projets acceptés. En démonstration uniquement, `DEMO_ACCEPT_PROJECTS=true`
-permet d'accéder au chat sans évaluation. Avant de le lancer sur une base
-existante, exécutez `npm run build` puis `npm run migrate -w api`.
+Pour une démonstration sans service data, configurez `SCORING_PROVIDER=mock`
+et `CHAT_PROVIDER=mock`, puis redémarrez l'API. Sur un déploiement avec
+`NODE_ENV=production`, il faut aussi définir explicitement
+`ALLOW_SIMULATED_AI_IN_PRODUCTION=true`. Appliquez d'abord les migrations,
+notamment 010, via la CI. Ces modes ne sont ni une IA ni une décision métier :
+leur utilisation en production doit être limitée à une démonstration.
+
+Le scoring simulé donne 75 aux nouveaux clients, ou 65 si la pénalité
+provisoire volume-positionnement s'applique : tous sont donc acceptés. Les
+clients existants restent acceptés sans score. Le caractère simulé du score est
+enregistré et affiché même après rechargement. Les réévaluations automatiques
+sont désactivées avec ce scoring pour ne pas modifier les projets en attente ;
+une relance manuelle utilise le score simulé. Le chat reste réservé aux projets
+acceptés. Les routes d'inscription et de connexion restent accessibles.
+
+En démonstration uniquement, `DEMO_ACCEPT_PROJECTS=true` permet aussi d'accepter
+les projets sans score et désactive la réévaluation.
 
 Le mock est local et déterministe : il reconnaît quelques mots (pêche, fraise,
 citron, vanille, fraîcheur, adolescents, Bio, Halal et sans sucre). Il ne
@@ -216,10 +238,16 @@ GitHub Actions construit l'API et le front, vérifie la configuration Compose et
 exécute les tests d'intégration à chaque push et pull request. Les tests utilisent
 PostgreSQL 17 et un service IA simulé : ils ne contactent pas le modèle réel.
 
-Pour les lancer localement, démarrez PostgreSQL et renseignez `DATABASE_URL` dans
-l'environnement du terminal, puis exécutez `npm run build` et `npm test`. Les
-tests créent puis suppriment un schéma temporaire ; l'utilisateur PostgreSQL doit
-avoir le droit de créer des schémas.
+Pour les lancer localement, démarrez le service Compose `db`, puis dans le
+Dev Container exécutez :
+
+```sh
+npm run build
+DATABASE_TARGET=local DATABASE_URL=postgres://app:app@db:5432/app npm test
+```
+
+Les tests créent puis suppriment un schéma temporaire sur cette base isolée ;
+ne les lancez jamais avec l'URL Supabase de production.
 
 Ce workflow ne déploie pas l'application : une cible et des paramètres de
 déploiement restent à définir.

@@ -1,6 +1,6 @@
 # 0008 — PostgreSQL Supabase en production
 
-- **Statut :** En place
+- **Statut :** Remplacé par [l'ADR 0009](0009-supabase-developpement.md)
 - **Date de rédaction :** 2026-11-30
 
 ## Contexte

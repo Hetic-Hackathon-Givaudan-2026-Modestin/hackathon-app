@@ -1,7 +1,7 @@
 import type { ProjectValues } from './project.ts';
 
 export type ProjectStatus = 'accepted' | 'rejected' | 'pending';
-export type ProjectEvaluation = { status: ProjectStatus; score: number | null };
+export type ProjectEvaluation = { status: ProjectStatus; score: number | null; scoreSimulated?: boolean };
 export type ProjectAccess = { id: string; accessToken: string };
 export type CreatedProject = ProjectAccess & ProjectEvaluation;
 
@@ -32,7 +32,12 @@ function projectEvaluation(data: unknown, id: string): ProjectEvaluation | null 
       !('id' in data) || data.id !== id ||
       !('status' in data) || !isStatus(data.status)) return null;
   const score = 'score' in data ? data.score : null;
-  return isScore(score) ? { status: data.status, score } : null;
+  const scoreSimulated = 'scoreSimulated' in data ? data.scoreSimulated : undefined;
+  if (scoreSimulated !== undefined && typeof scoreSimulated !== 'boolean') return null;
+  return isScore(score) ? {
+    status: data.status, score,
+    ...(scoreSimulated !== undefined ? { scoreSimulated } : {}),
+  } : null;
 }
 
 function isAccess(value: unknown): value is ProjectAccess {

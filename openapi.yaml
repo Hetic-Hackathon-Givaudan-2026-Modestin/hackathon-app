@@ -240,6 +240,7 @@ paths:
                   id: { type: string, format: uuid }
                   status: { type: string, enum: [pending, accepted, rejected] }
                   score: { type: integer, nullable: true, minimum: 0, maximum: 100 }
+                  scoreSimulated: { type: boolean, description: Vrai si le score est fictif. }
         '401':
           description: Jeton absent ou invalide pour ce projet
         '409':
@@ -471,6 +472,7 @@ components:
         id: { type: string, format: uuid }
         status: { $ref: '#/components/schemas/ProjectStatus' }
         score: { type: integer, nullable: true, minimum: 0, maximum: 100 }
+        scoreSimulated: { type: boolean, description: Vrai si le score est fictif. }
         accessToken:
           type: string
           description: Secret à conserver côté client ; il n'est jamais renvoyé.
@@ -481,6 +483,7 @@ components:
         id: { type: string, format: uuid }
         status: { $ref: '#/components/schemas/ProjectStatus' }
         score: { type: integer, nullable: true, minimum: 0, maximum: 100 }
+        scoreSimulated: { type: boolean, description: Vrai si le score est fictif. }
         createdAt: { type: string, format: date-time }
     ProjectStatus:
       type: string

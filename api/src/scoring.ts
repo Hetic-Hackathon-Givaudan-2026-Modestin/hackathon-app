@@ -2,6 +2,8 @@ import { HIGH_VOLUME_MIN_KG, LOW_VOLUME_MAX_KG, type ProjectInput } from './proj
 
 export type Scorer = (project: ProjectInput) => Promise<number>;
 
+export const mockScorer: Scorer = async (project) => withRoiPenalty(75, project);
+
 const TIMEOUT_MS = 120_000;
 // Provisional ROI thresholds and deduction; validate with the business team.
 const ROI_MISMATCH_PENALTY = 10;

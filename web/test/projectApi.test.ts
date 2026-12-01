@@ -65,6 +65,16 @@ test('relance le projet existant avec son jeton et signale les conflits', async 
   await assert.rejects(retryProjectEvaluation(access), /invalide/);
 });
 
+test('préserve le caractère simulé du score après création et récupération', async (t) => {
+  const mock = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ ...access, status: 'accepted', score: 75, scoreSimulated: true }));
+  assert.equal((await createProject(values)).scoreSimulated, true);
+  assert.equal((await getProjectStatus(access)).scoreSimulated, true);
+  mock.mock.mockImplementation(async () =>
+    Response.json({ ...access, status: 'accepted', score: 75, scoreSimulated: 'oui' }));
+  await assert.rejects(getProjectStatus(access), /invalide/);
+});
+
 test('accepte les trois états et refuse les réponses malformées', async (t) => {
   const mock = t.mock.method(globalThis, 'fetch', async () =>
     Response.json({ ...access, status: 'accepted', score: null }, { status: 201 }));
