@@ -117,6 +117,6 @@ test('GivBot adapte son humeur et son message au parcours', () => {
   assert.equal(done.mood, 'happy');
   assert.match(done.message, /Camille/);
   assert.match(done.message, /accepté/);
-  assert.match(getBotSpeech('done', 'positioning', valid, false, 'rejected').message, /critères/);
+  assert.match(getBotSpeech('done', 'positioning', valid, false, 'rejected').message, /Knowde/);
   assert.match(getBotSpeech('done', 'positioning', valid, false, 'pending').message, /pas pu/);
 });

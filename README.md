@@ -134,7 +134,7 @@ peut avoir été enregistré et un nouvel essai peut créer un doublon.
 Côté API, `POST /api/projects` enregistre le projet et le décide : un client déjà
 passé chez Givaudan est accepté directement ; sinon le projet, sans nom, email ni
 entreprise, est envoyé au service de scoring (`SCORING_BASE_URL`, `SCORING_API_KEY`, voir
-`api/.env.example`), qui retourne un score de 0 à 100. À partir de 65, il est
+`api/.env.example`), qui retourne un score de 0 à 100. À partir de 60, il est
 accepté, sinon refusé ; si l'évaluation échoue, il reste `pending`. La réponse
 contient un jeton d'accès secret, affiché une seule fois (seul son hash est stocké),
 à envoyer en `Authorization: Bearer` sur `GET /api/projects/{id}` pour lire le
@@ -185,8 +185,8 @@ Les messages sont enregistrés dans PostgreSQL et l'historique du service IA est
 lié au projet. La base documentaire de l'IA doit être chargée pour répondre.
 Le service data actuel accepte le brief dans `context` mais ne l'exploite pas :
 ne supposez pas que le chat connaît les réponses du questionnaire.
-Le contenu, les références et l'aperçu sensoriel sont fictifs ; la fiche et la
-commande ne sont pas disponibles. Les migrations de production passent par la CI.
+Le contenu, les références et l'aperçu sensoriel sont fictifs ; aucune fiche
+ou commande commerciale réelle n'est créée. Les migrations de production passent par la CI.
 En cas d'erreur après l'envoi, actualisez la conversation avant de réessayer :
 le service IA et PostgreSQL tiennent chacun un historique, qui peut diverger
 si une réponse est perdue ou si l'enregistrement échoue.
@@ -201,7 +201,9 @@ notamment 010, via la CI. Ces modes ne sont ni une IA ni une décision métier :
 leur utilisation en production doit être limitée à une démonstration.
 
 Le scoring simulé donne 75 aux nouveaux clients, ou 65 si la pénalité
-provisoire volume-positionnement s'applique : tous sont donc acceptés. Les
+provisoire volume-positionnement s'applique : tous sont donc acceptés, sauf si
+l'entreprise s'appelle `Knowde` ou `Kwnode`, qui obtient 40 (refusé, redirection
+vers le catalogue Knowde). Les
 clients existants restent acceptés sans score. Le caractère simulé du score est
 enregistré et affiché même après rechargement. Les réévaluations automatiques
 sont désactivées avec ce scoring pour ne pas modifier les projets en attente ;
@@ -215,11 +217,41 @@ Le mock est local et déterministe : il reconnaît quelques mots (pêche, fraise
 citron, vanille, fraîcheur, adolescents, Bio, Halal et sans sucre). Il ne
 comprend pas les négations et ne remplace pas l'IA. Les curseurs et le brief
 simulés sont enregistrés pour le projet ; l'historique simulé est séparé du
-chat réel. Aucune référence, aucun événement de laboratoire ni score commercial
+chat réel. Le studio propose des réponses flottantes adaptées aux informations
+déjà reconnues ; hors mode simulé, il affiche des suggestions générales.
+Aucune référence, aucun événement de laboratoire ni score commercial
 ne sont inventés : les listes sont vides et le score est indéfini. Le contrat
 structuré du mock est provisoire ; sa sortie contient `reply`, `patch`,
 `references`, `events`, `next_question` et `lead_score`. Pour retrouver le chat
 réel, retirez `CHAT_PROVIDER` et redémarrez l'API.
+
+### Commande simulée et e-mails
+
+Le bouton « Finaliser la simulation » demande une quantité d'arôme en kg.
+Lorsque le budget/kg est renseigné, l'estimation est le produit de ce budget
+et de la quantité : ce n'est pas un devis ni un tarif garanti, et des frais
+peuvent s'ajouter. Aucune commande réelle ni paiement n'est effectué.
+Après confirmation, le récapitulatif et la conversation sont transmis au
+client et à l'équipe ; le client en est informé avant l'envoi.
+
+Pour activer l'envoi, créez un compte [Resend](https://resend.com/), vérifiez
+un domaine expéditeur et configurez uniquement côté API `RESEND_API_KEY`,
+`ORDER_EMAIL_FROM` (adresse de ce domaine) et `ORDER_EMAIL_TEAM` (destinataire
+de l'équipe). Voir `api/.env.example`. Ne mettez jamais la clé dans le dépôt
+ou le front. Resend peut exiger un domaine vérifié pour envoyer à d'autres
+adresses ; une adresse Gmail peut recevoir les messages mais ne remplace pas
+ce domaine expéditeur. Sur Render, définissez ces variables dans le service API.
+La migration 011 doit être appliquée par la CI avant d'utiliser cette fonction
+sur Supabase ; ne la lancez pas automatiquement au démarrage.
+
+Une seule simulation est enregistrée par projet. Les e-mails non confirmés
+peuvent être retentés depuis le studio pendant 23 heures, avec les mêmes
+clés de déduplication ; passé ce délai, une vérification manuelle est requise.
+Le statut « accepté » indique que Resend a accepté l'envoi, pas que le message
+a été distribué. Sans configuration d'e-mail, la validation est indisponible.
+Les tests utilisent une base isolée et un expéditeur simulé : aucun vrai e-mail
+n'est envoyé. Avant une ouverture publique, prévoir une protection anti-abus
+adaptée et confirmer la politique de conservation et de partage des conversations.
 
 L'ancienne démo reste sur `/demo`. Les routes `/api/users` et `/api/session`
 existent toujours côté API mais ne sont plus utilisées par le front.

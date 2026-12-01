@@ -2,7 +2,7 @@ import type { GivBotMood } from '../components/GivBot';
 import type { ProjectStep, ProjectValues } from './project';
 import type { ProjectStatus } from './projectApi';
 
-export type FlowState = 'form' | 'submitting' | 'done' | 'loading' | 'restore-error';
+export type FlowState = 'intro' | 'form' | 'submitting' | 'done' | 'loading' | 'restore-error';
 
 export type BotSpeech = { mood: GivBotMood; message: string };
 
@@ -18,6 +18,13 @@ export function getBotSpeech(
   status?: ProjectStatus,
 ): BotSpeech {
   const name = firstName(values.fullName);
+
+  if (state === 'intro')
+    return {
+      mood: 'greeting',
+      message:
+        'Bonjour, je suis GivBot ! Je vais faire connaissance avec vous et votre projet avant de le préparer. Attention : ceci est une démonstration simulée.',
+    };
 
   if (state === 'submitting' || state === 'loading')
     return {
@@ -42,7 +49,7 @@ export function getBotSpeech(
     return {
       mood: 'listening',
       message: status === 'rejected'
-        ? 'Merci pour votre projet. Il ne répond pas aux critères de cette démonstration.'
+        ? 'Merci pour votre projet. Givaudan a déjà travaillé sur un sujet proche : le catalogue Knowde vous attend.'
         : 'Merci pour votre projet. Son évaluation n’a pas pu être terminée.',
     };
 

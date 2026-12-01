@@ -15,6 +15,7 @@ import { projectsRouter } from '../dist/projects.js';
 import { createClaudeScorer, createScorer, mockScorer } from '../dist/scoring.js';
 import { retryNextProject, startEvaluationRetries } from '../dist/evaluationRetry.js';
 import { chatRouter } from '../dist/chat.js';
+import { createResendMailer } from '../dist/orders.js';
 import { importCatalogue, parseCatalogue } from '../dist/importCatalogue.js';
 import { assertProductionSchema, validateProductionDatabaseUrl } from '../dist/productionMigration.js';
 import { createDatabasePool } from '../dist/database.js';
@@ -23,6 +24,20 @@ const execFileAsync = promisify(execFile);
 
 const catalogueHeader = 'ref;nom;famille;role;naturel;vegan;halal;casher;dosage_boisson_lactee;notes;profil_knowde';
 const catalogueRow = 'TEST-1;"Arôme; fictif";Fraise;Arôme;True;False;True;True;0.1 %;;profil fictif';
+
+test('le service e-mail utilise HTTPS et la clé de déduplication, et signale les refus', async (t) => {
+  const send = t.mock.method(globalThis, 'fetch', async () => Response.json({ id: 'mail-id' }));
+  const mailer = createResendMailer('test-key');
+  const mail = { from: 'demo@example.com', to: 'client@example.com', subject: 'Test',
+    html: '<p>Test</p>', text: 'Test', key: 'order/test/customer' };
+  await mailer(mail);
+  const [url, options] = send.mock.calls[0].arguments;
+  assert.equal(url, 'https://api.resend.com/emails');
+  assert.equal(options.headers['Idempotency-Key'], mail.key);
+  assert.equal(JSON.parse(options.body).to, mail.to);
+  send.mock.mockImplementation(async () => new Response(null, { status: 503 }));
+  await assert.rejects(mailer(mail), /HTTP 503/);
+});
 
 test('la connexion Supabase utilise le schéma privé et exige TLS et son certificat', async () => {
   const env = {
@@ -116,9 +131,11 @@ test('le scoring utilise un délai de 120 secondes et signale les erreurs', asyn
 });
 
 test('le scoring simulé accepte aussi les projets soumis à la pénalité provisoire', async () => {
-  assert.equal(await mockScorer({ annualVolumeKg: null, positioning: 'mid' }), 75);
-  assert.equal(await mockScorer({ annualVolumeKg: 100, positioning: 'entry' }), 65);
-  assert.equal(await mockScorer({ annualVolumeKg: 5000, positioning: 'premium' }), 65);
+  assert.equal(await mockScorer({ company: 'Exemple', annualVolumeKg: null, positioning: 'mid' }), 75);
+  assert.equal(await mockScorer({ company: 'Exemple', annualVolumeKg: 100, positioning: 'entry' }), 65);
+  assert.equal(await mockScorer({ company: 'Exemple', annualVolumeKg: 5000, positioning: 'premium' }), 65);
+  assert.equal(await mockScorer({ company: ' Kwnode ', annualVolumeKg: null, positioning: 'mid' }), 40);
+  assert.equal(await mockScorer({ company: 'Knowde', annualVolumeKg: null, positioning: 'mid' }), 40);
 });
 
 test('le scoring data traduit les choix sans inventer les anciennes réponses ambiguës', async (t) => {
@@ -767,7 +784,7 @@ test('API : base PostgreSQL et service IA simulé', { timeout: 60000 }, async (t
       }
     });
 
-    await t.test('accepte un projet dont le score atteint 65', async () => {
+    await t.test('accepte un projet dont le score dépasse le seuil de 60', async () => {
       scoringResponse = { status: 200, body: { score: 65 } };
       const response = await createProject(project);
       assert.equal(response.status, 201);
@@ -805,22 +822,22 @@ test('API : base PostgreSQL et service IA simulé', { timeout: 60000 }, async (t
       assert.ok(row.decided_at);
     });
 
-    await t.test('refuse un projet dont le score est inférieur à 65', async () => {
-      scoringResponse = { status: 200, body: { score: 64 } };
+    await t.test('refuse un projet dont le score est inférieur à 60', async () => {
+      scoringResponse = { status: 200, body: { score: 59 } };
       const created = await (await createProject(project)).json();
       assert.equal(created.status, 'rejected');
-      assert.equal(created.score, 64);
-      assert.equal((await projectRow(created.id)).score, 64);
+      assert.equal(created.score, 59);
+      assert.equal((await projectRow(created.id)).score, 59);
     });
 
     await t.test('applique la pénalité provisoire faible volume et entrée de gamme', async () => {
-      scoringResponse = { status: 200, body: { score: 70 } };
+      scoringResponse = { status: 200, body: { score: 66 } };
       const created = await (await createProject({
         ...project, annualVolumeKg: 100, positioning: 'entry',
       })).json();
       assert.equal(created.status, 'rejected');
-      assert.equal(created.score, 60);
-      assert.equal((await projectRow(created.id)).score, 60);
+      assert.equal(created.score, 56);
+      assert.equal((await projectRow(created.id)).score, 56);
     });
 
     await t.test('valide directement un client existant sans appeler le scoring', async () => {

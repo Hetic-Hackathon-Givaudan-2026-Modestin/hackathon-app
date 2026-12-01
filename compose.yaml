@@ -19,6 +19,8 @@ services:
       - "5173:5173"
     environment:
       DATABASE_TARGET: supabase
+      CHAT_PROVIDER: mock
+      SCORING_PROVIDER: mock
       NODE_EXTRA_CA_CERTS: /workspace/api/supabase-ca.crt
 
   # Base isolée pour les tests uniquement.

@@ -2,7 +2,7 @@ import type pg from 'pg';
 import type { ProjectInput } from './project.js';
 import type { Scorer } from './scoring.js';
 
-export const MIN_ACCEPTED_SCORE = 65;
+export const MIN_ACCEPTED_SCORE = 60;
 const MAX_AUTO_ATTEMPTS = 2;
 
 type LockedProject = ProjectInput & { id: string; status: string };

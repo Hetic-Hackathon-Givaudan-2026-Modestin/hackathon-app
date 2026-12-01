@@ -7,6 +7,7 @@ import { createClaudeScorer, createScorer, mockScorer } from './scoring.js';
 import { chatRouter, createChatService } from './chat.js';
 import { startEvaluationRetries } from './evaluationRetry.js';
 import { createDatabasePool } from './database.js';
+import { createResendMailer, ordersRouter } from './orders.js';
 
 // En dev, la configuration vient de api/.env ; en production, de l'hébergeur
 try {
@@ -105,6 +106,11 @@ if (!demoMode && SCORING_PROVIDER !== 'mock') startEvaluationRetries(db, scorer)
 app.use('/api', projectsRouter(db, scorer, demoMode, SCORING_PROVIDER === 'mock'));
 if (CHAT_PROVIDER === 'mock') console.warn('MODE DÉMO : chat simulé, sans appel au service IA.');
 app.use('/api', chatRouter(db, createChatService(SCORING_BASE_URL, SCORING_API_KEY), CHAT_PROVIDER === 'mock'));
+const { RESEND_API_KEY, ORDER_EMAIL_FROM, ORDER_EMAIL_TEAM } = process.env;
+const orderMailConfig = RESEND_API_KEY && ORDER_EMAIL_FROM && ORDER_EMAIL_TEAM
+  ? { sender: ORDER_EMAIL_FROM, team: ORDER_EMAIL_TEAM, mailer: createResendMailer(RESEND_API_KEY) }
+  : null;
+app.use('/api', ordersRouter(db, orderMailConfig, CHAT_PROVIDER === 'mock'));
 
 app.get('/api/health', async (_req, res) => {
   const { rows } = await db.query('SELECT version()');

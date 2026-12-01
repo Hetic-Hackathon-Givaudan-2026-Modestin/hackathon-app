@@ -21,7 +21,7 @@ Client → application React → API métier Node/Express → service IA Python
 | --- | --- |
 | Questionnaire | Informations de contact, produit, budget €/kg d'arôme, volume d'arôme acheté en kg/an, zone de vente, avancement, lancement et positionnement. Budget et volume peuvent être inconnus. |
 | API métier | Valide les réponses, construit un brief textuel et l'enregistre avec le projet et son statut dans PostgreSQL. |
-| Qualification | Pour un nouveau client, appelle `/score`, puis applique des règles provisoires et accepte à partir de 65/100. Un client déclarant avoir déjà travaillé avec Givaudan est accepté directement. |
+| Qualification | Pour un nouveau client, appelle `/score`, puis applique des règles provisoires et accepte à partir de 60/100. Un client déclarant avoir déjà travaillé avec Givaudan est accepté directement. |
 | Chat réel actuel | Réservé aux projets acceptés ; l'API envoie le message et le brief à `/ask`, puis stocke l'échange dans PostgreSQL. Le service IA conserve également son propre historique dans SQLite, mais n'exploite pas actuellement le brief `context`. |
 | Chat simulé | Mode local explicitement activé avec `CHAT_PROVIDER=mock`, sans appel à l'IA. Il utilise un format structuré provisoire décrit ci-dessous et conserve son état et ses messages en PostgreSQL, séparément du chat réel. |
 | RAG | Le prototype Python utilise Ollama et ChromaDB ; il recherche des extraits de texte pour répondre. Le scoring, lui, **n'utilise pas** la recherche documentaire. |

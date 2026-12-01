@@ -1,0 +1,214 @@
+import { createHash } from 'node:crypto';
+import { Router, type Request } from 'express';
+import type pg from 'pg';
+import type { MockState } from './mockChat.js';
+
+type Snapshot = {
+  fullName: string;
+  company: string;
+  role: string;
+  email: string;
+  description: string;
+  budgetPerKg: number | null;
+  workedWithGivaudan: boolean;
+  score: number | null;
+  scoreSimulated: boolean;
+  state: MockState | null;
+  messages: { role: string; content: string }[];
+};
+
+type Order = {
+  quantity_kg: string;
+  snapshot: Snapshot;
+  sender: string;
+  team_recipient: string;
+  customer_attempted_at: Date | null;
+  team_attempted_at: Date | null;
+  customer_sent_at: Date | null;
+  team_sent_at: Date | null;
+};
+
+function mayRetry(order: Pick<Order, 'customer_attempted_at' | 'team_attempted_at' | 'customer_sent_at' | 'team_sent_at'>) {
+  return (['customer', 'team'] as const).some((recipient) => {
+    const attempted = recipient === 'customer' ? order.customer_attempted_at : order.team_attempted_at;
+    const sent = recipient === 'customer' ? order.customer_sent_at : order.team_sent_at;
+    return !sent && (!attempted || Date.now() - attempted.getTime() < 23 * 60 * 60 * 1000);
+  });
+}
+
+export type Mail = { from: string; to: string; subject: string; html: string; text: string; key: string };
+export type Mailer = (mail: Mail) => Promise<void>;
+
+export function createResendMailer(apiKey: string): Mailer {
+  return async ({ key, ...mail }) => {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': key },
+      body: JSON.stringify(mail),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw new Error(`Service e-mail : HTTP ${response.status}`);
+    const result: unknown = await response.json();
+    if (!result || typeof result !== 'object' || !('id' in result) || typeof result.id !== 'string')
+      throw new Error('Réponse du service e-mail invalide.');
+  };
+}
+
+function credentials(req: Request) {
+  const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.get('Authorization') ?? '');
+  const id = req.params.id;
+  if (!token || typeof id !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
+  return { id, hash: createHash('sha256').update(token[1]!).digest('hex') };
+}
+
+function escapeHtml(text: string) {
+  return text.replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+}
+
+export function orderMail(order: Order, projectId: string, recipient: 'customer' | 'team'): Mail {
+  const { snapshot } = order;
+  const quantity = Number(order.quantity_kg);
+  const price = snapshot.budgetPerKg === null ? 'Indisponible : budget non renseigné'
+    : `${new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(quantity * snapshot.budgetPerKg)} (budget indicatif × quantité)`;
+  const state = snapshot.state;
+  const lines = [
+    `Référence : ${projectId}`,
+    `Client : ${snapshot.fullName}`,
+    `Entreprise : ${snapshot.company}`,
+    `Rôle : ${snapshot.role}`,
+    `E-mail : ${snapshot.email}`,
+    `Déjà client : ${snapshot.workedWithGivaudan ? 'Oui' : 'Non'}`,
+    `Score : ${snapshot.score === null ? 'Non défini' : `${snapshot.score}/100${snapshot.scoreSimulated ? ' (simulé)' : ''}`}`,
+    `Quantité simulée : ${quantity} kg d’arôme`,
+    `Estimation indicative : ${price}`,
+    snapshot.description,
+    ...(state ? [
+      `Saveur : ${state.saveur ?? 'Non définie'}`,
+      `Sensation : ${state.emotion ?? 'Non définie'}`,
+      `Public cible : ${state.cible ?? 'Non défini'}`,
+      `Contraintes : ${state.contraintes.join(', ') || 'Non définies'}`,
+      `Application : ${state.application ?? 'Non définie'}`,
+      `pH : ${state.ph ?? 'Non défini'}`,
+      `Référence : ${state.reference ?? 'Non définie'}`,
+      `Réglages simulés : sucre ${state.sliders.sucre}, acidité ${state.sliders.acidite}, floral ${state.sliders.floral}`,
+    ] : []),
+    'Conversation :',
+    ...snapshot.messages.map((message) => `${message.role === 'user' ? 'Client' : 'GivBot'} : ${message.content}`),
+  ];
+  const disclaimer = 'Simulation uniquement : aucune commande réelle, aucun paiement ni tarif garanti. L’estimation est approximative et des frais supplémentaires peuvent s’ajouter.';
+  const html = `<div style="background:#f8f2f1;padding:32px;font-family:Arial,sans-serif;color:#302129"><div style="max-width:640px;margin:auto;background:#fff;border-radius:16px;overflow:hidden"><div style="background:#8a1538;color:#fff;padding:28px"><p style="color:#e8c081">GIVAUDAN · DÉMONSTRATION</p><h1>Merci pour votre projet</h1><p>Votre commande simulée et votre brief</p></div><div style="padding:28px"><p style="background:#fff3dc;padding:16px;border-radius:8px">${escapeHtml(disclaimer)}</p>${lines.map((line) => `<p style="line-height:1.55;border-bottom:1px solid #eee;padding-bottom:8px;white-space:pre-wrap">${escapeHtml(line)}</p>`).join('')}</div></div></div>`;
+  return {
+    from: order.sender,
+    to: recipient === 'customer' ? snapshot.email : order.team_recipient,
+    subject: 'Votre commande simulée · récapitulatif du projet',
+    text: `${disclaimer}\n\n${lines.join('\n')}`,
+    html,
+    key: `simulated-order/${projectId}/${recipient}`,
+  };
+}
+
+export function ordersRouter(
+  db: pg.Pool, config: { sender: string; team: string; mailer: Mailer } | null, mockMode: boolean,
+): Router {
+  const router = Router();
+  const attempts = new Map<string, { count: number; expires: number }>();
+  router.use('/projects/:id/order', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+  router.get('/projects/:id/order', async (req, res) => {
+    const auth = credentials(req);
+    if (!auth) { res.status(401).json({ error: 'Accès au projet refusé.' }); return; }
+    const { rows } = await db.query(
+      `SELECT p.status, o.customer_sent_at, o.team_sent_at, o.project_id AS order_id,
+         o.quantity_kg::float8 AS quantity_kg, o.customer_attempted_at, o.team_attempted_at
+       FROM projects p LEFT JOIN simulated_orders o ON o.project_id = p.id
+       WHERE p.id = $1 AND p.access_token_hash = $2`, [auth.id, auth.hash]);
+    if (!rows[0]) { res.status(401).json({ error: 'Accès au projet refusé.' }); return; }
+    if (rows[0].status !== 'accepted') { res.status(403).json({ error: 'Projet non accepté.' }); return; }
+    const row = rows[0];
+    res.json({ exists: !!row.order_id, quantityKg: row.quantity_kg,
+      customerSent: !!row.customer_sent_at, teamSent: !!row.team_sent_at,
+      retryAllowed: !row.order_id || mayRetry(row) });
+  });
+  router.post('/projects/:id/order', async (req, res) => {
+    const auth = credentials(req);
+    if (!auth) { res.status(401).json({ error: 'Accès au projet refusé.' }); return; }
+    const quantity: unknown = req.body?.quantityKg;
+    if (!req.is('application/json') || typeof quantity !== 'number' || !Number.isFinite(quantity) ||
+        quantity <= 0 || quantity > 1_000_000_000 || req.body?.confirmed !== true) {
+      res.status(400).json({ error: 'Indiquez une quantité valide et confirmez la simulation.' }); return;
+    }
+    if (!config) { res.status(503).json({ error: 'Le service d’e-mail n’est pas configuré.' }); return; }
+    const client = await db.connect();
+    let locked = false;
+    try {
+      const lock = await client.query('SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked', [auth.id]);
+      locked = lock.rows[0].locked;
+      if (!locked) { res.status(409).json({ error: 'Validation déjà en cours. Réessayez dans quelques instants.' }); return; }
+      const project = await client.query(
+        `SELECT status, full_name AS "fullName", company, role, email, description,
+           budget_per_kg::float8 AS "budgetPerKg", worked_with_givaudan AS "workedWithGivaudan",
+           score, score_simulated AS "scoreSimulated",
+           mock_chat_state AS state
+         FROM projects WHERE id = $1 AND access_token_hash = $2`, [auth.id, auth.hash]);
+      if (!project.rows[0]) { res.status(401).json({ error: 'Accès au projet refusé.' }); return; }
+      if (project.rows[0].status !== 'accepted') { res.status(403).json({ error: 'Projet non accepté.' }); return; }
+      const now = Date.now();
+      for (const [id, attempt] of attempts) if (attempt.expires <= now) attempts.delete(id);
+      const attempt = attempts.get(auth.id) ?? { count: 0, expires: now + 15 * 60 * 1000 };
+      if (attempt.count >= 10) {
+        res.set('Retry-After', String(Math.ceil((attempt.expires - now) / 1000)));
+        res.status(429).json({ error: 'Trop de tentatives. Réessayez plus tard.' }); return;
+      }
+      attempt.count++;
+      attempts.set(auth.id, attempt);
+      let result = await client.query('SELECT * FROM simulated_orders WHERE project_id = $1', [auth.id]);
+      if (!result.rows[0]) {
+        const history = await client.query(
+          `SELECT role, content FROM ${mockMode ? 'mock_project_messages' : 'project_messages'} WHERE project_id = $1 ORDER BY id`, [auth.id]);
+        const snapshot: Snapshot = { ...project.rows[0], state: mockMode ? project.rows[0].state : null, messages: history.rows };
+        if (JSON.stringify(snapshot).length > 150_000) {
+          res.status(400).json({ error: 'La conversation est trop longue pour être envoyée par e-mail.' }); return;
+        }
+        result = await client.query(
+          `INSERT INTO simulated_orders (project_id, quantity_kg, snapshot, sender, team_recipient)
+           VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+          [auth.id, quantity, JSON.stringify(snapshot), config.sender, config.team]);
+      }
+      const order: Order = result.rows[0];
+      if (Number(order.quantity_kg) !== quantity) {
+        res.status(409).json({ error: 'Cette simulation a déjà été validée avec une autre quantité.' }); return;
+      }
+      for (const recipient of ['customer', 'team'] as const) {
+        const attempted = recipient === 'customer' ? order.customer_attempted_at : order.team_attempted_at;
+        const sent = recipient === 'customer' ? order.customer_sent_at : order.team_sent_at;
+        if (sent) continue;
+        // Resend ne garantit la déduplication que pendant 24 heures.
+        if (attempted && Date.now() - attempted.getTime() >= 23 * 60 * 60 * 1000) continue;
+        await client.query(
+          `UPDATE simulated_orders SET ${recipient}_attempted_at = COALESCE(${recipient}_attempted_at, now()) WHERE project_id = $1`, [auth.id]);
+        try {
+          await config.mailer(orderMail(order, auth.id, recipient));
+        } catch (error) {
+          console.error('Échec de transmission au service e-mail', error instanceof Error ? error.message : 'erreur inconnue');
+          continue;
+        }
+        await client.query(`UPDATE simulated_orders SET ${recipient}_sent_at = now() WHERE project_id = $1`, [auth.id]);
+        if (recipient === 'customer') order.customer_sent_at = new Date();
+        else order.team_sent_at = new Date();
+      }
+      res.status(order.customer_sent_at && order.team_sent_at ? 200 : 202).json({
+        exists: true, quantityKg: Number(order.quantity_kg), customerSent: !!order.customer_sent_at,
+        teamSent: !!order.team_sent_at,
+        retryAllowed: mayRetry(order),
+      });
+    } finally {
+      if (locked) await client.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [auth.id]);
+      client.release();
+    }
+  });
+  return router;
+}

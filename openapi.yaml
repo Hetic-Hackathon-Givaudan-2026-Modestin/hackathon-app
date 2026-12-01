@@ -159,7 +159,7 @@ paths:
       description: >-
         Un client déjà passé chez Givaudan est accepté directement. Sinon le
         projet (sans nom, email ni entreprise) est envoyé au service de scoring, qui
-        retourne un score de 0 à 100 ; à partir de 65, le projet est accepté,
+        retourne un score de 0 à 100 ; à partir de 60, le projet est accepté,
         sinon refusé. Si l'évaluation échoue, le projet reste en attente.
         La réponse inclut le score final (null sans score, notamment pour un
         client existant ou en attente). Le jeton d'accès n'est retourné qu'ici.
@@ -341,6 +341,56 @@ paths:
         '401': { description: Jeton invalide }
         '403': { description: Projet non accepté }
         '502': { description: Service IA indisponible ou réponse invalide }
+  /api/projects/{id}/order:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: Retrouve le statut de la commande simulée
+      security:
+        - projectToken: []
+      responses:
+        '200':
+          description: Statut de la simulation et des envois
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SimulatedOrderStatus' }
+        '401': { description: Jeton invalide }
+        '403': { description: Projet non accepté }
+    post:
+      summary: Enregistre une simulation ou retente les e-mails non confirmés
+      description: Une seule simulation par projet ; aucune commande commerciale ni aucun paiement.
+      security:
+        - projectToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [quantityKg, confirmed]
+              properties:
+                quantityKg: { type: number, exclusiveMinimum: 0, maximum: 1000000000 }
+                confirmed: { const: true }
+      responses:
+        '200':
+          description: Les deux e-mails ont été acceptés par le prestataire
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SimulatedOrderStatus' }
+        '202':
+          description: Simulation enregistrée mais au moins un e-mail non confirmé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SimulatedOrderStatus' }
+        '400': { description: Quantité ou confirmation invalide, ou conversation trop longue }
+        '401': { description: Jeton invalide }
+        '403': { description: Projet non accepté }
+        '409': { description: Validation concurrente ou quantité différente de la simulation existante }
+        '429': { description: Trop de tentatives pour ce projet }
+        '503': { description: Service e-mail non configuré }
 components:
   securitySchemes:
     projectToken:
@@ -351,6 +401,15 @@ components:
       in: cookie
       name: givbot_session
   schemas:
+    SimulatedOrderStatus:
+      type: object
+      required: [exists, quantityKg, customerSent, teamSent, retryAllowed]
+      properties:
+        exists: { type: boolean }
+        quantityKg: { type: [number, 'null'] }
+        customerSent: { type: boolean, description: Accepté par le prestataire, sans garantie de distribution }
+        teamSent: { type: boolean, description: Accepté par le prestataire, sans garantie de distribution }
+        retryAllowed: { type: boolean }
     MockSliders:
       type: object
       required: [sucre, acidite, floral]

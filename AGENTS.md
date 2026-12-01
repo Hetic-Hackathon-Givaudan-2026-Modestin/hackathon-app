@@ -28,7 +28,7 @@ Présentation du projet et démarrage du Dev Container : [README.md](README.md).
 - Les routes `/api/users` et `/api/session` restent côté API mais ne sont plus utilisées par le front.
 - Les migrations SQL de [db/migrations/](db/migrations/) s'appliquent avec `npm run build` puis `npm run migrate -w api`, y compris sur une base déjà initialisée.
 - Le front n'appelle jamais le service de scoring directement : il passe par notre API.
-- Projets : `POST /api/projects` (règle provisoire : déjà client = accepté, sinon score ≥ 65) et `GET /api/projects/{id}` avec le jeton Bearer retourné à la création ; le brief guidé comprend produit, budget/kg, volume annuel d'arôme, zone de vente, avancement, lancement et positionnement. Le scoring est dans [api/src/scoring.ts](api/src/scoring.ts), son contrat est provisoire et il ne reçoit ni nom, ni email, ni entreprise.
+- Projets : `POST /api/projects` (règle provisoire : déjà client = accepté, sinon score ≥ 60) et `GET /api/projects/{id}` avec le jeton Bearer retourné à la création ; le brief guidé comprend produit, budget/kg, volume annuel d'arôme, zone de vente, avancement, lancement et positionnement. Le scoring est dans [api/src/scoring.ts](api/src/scoring.ts), son contrat est provisoire et il ne reçoit ni nom, ni email, ni entreprise.
 - Chat : `GET` et `POST /api/projects/{id}/chat`, protégés par le jeton et réservés aux projets acceptés. La description et les messages sont transmis au service IA ; le rendu sensoriel est un aperçu fictif.
 
 ## Décisions

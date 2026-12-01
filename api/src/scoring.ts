@@ -2,7 +2,14 @@ import { HIGH_VOLUME_MIN_KG, LOW_VOLUME_MAX_KG, type ProjectInput } from './proj
 
 export type Scorer = (project: ProjectInput) => Promise<number>;
 
-export const mockScorer: Scorer = async (project) => withRoiPenalty(75, project);
+const SIMULATED_EXISTING_COMPANIES = ['knowde', 'kwnode'];
+const SIMULATED_EXISTING_SCORE = 40;
+
+// Démo : ces entreprises déclenchent le cas « le projet existe déjà » (score < 60).
+export const mockScorer: Scorer = async (project) =>
+  SIMULATED_EXISTING_COMPANIES.includes(project.company.trim().toLowerCase())
+    ? SIMULATED_EXISTING_SCORE
+    : withRoiPenalty(75, project);
 
 const TIMEOUT_MS = 120_000;
 // Provisional ROI thresholds and deduction; validate with the business team.

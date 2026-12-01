@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loadChat, sendChatMessage } from '../src/lib/chat.ts';
 import { sendMockChat } from '../src/lib/mockChat.ts';
+import { flavorPalette, getSuggestionGuide } from '../src/lib/sensory.ts';
+import { loadOrder, submitOrder } from '../src/lib/order.ts';
 
 const access = { id: '550e8400-e29b-41d4-a716-446655440000', accessToken: 'a'.repeat(43) };
 const project = {
@@ -54,4 +56,31 @@ test('envoie un message et rejette une réponse IA invalide ou une erreur HTTP',
   await assert.rejects(sendChatMessage(access, 'Bonjour'), /invalide/);
   fetchMock.mock.mockImplementation(async () => new Response(null, { status: 502 }));
   await assert.rejects(sendChatMessage(access, 'Bonjour'), /impossible/);
+});
+
+test('palette neutre par défaut et suggestions adaptées au brief', () => {
+  assert.equal(flavorPalette(undefined).name, flavorPalette('inconnu').name);
+  assert.equal(flavorPalette('peche').name, 'Pêche');
+  assert.ok(getSuggestionGuide(undefined).suggestions.length > 0);
+  const state = {
+    application: null, saveur: null, emotion: null, cible: null, contraintes: [],
+    ph: null, sliders: { sucre: 50, acidite: 50, floral: 50 }, reference: null,
+  };
+  assert.match(getSuggestionGuide(state).question, /saveur/i);
+  assert.match(getSuggestionGuide({ ...state, saveur: 'peche' }).question, /sensation/i);
+  assert.match(getSuggestionGuide({ ...state, saveur: 'peche', emotion: 'fraîcheur' }).question, /adresse/i);
+  assert.match(getSuggestionGuide({ ...state, saveur: 'peche', emotion: 'fraîcheur', cible: 'adolescents' }).question, /contraintes/i);
+  assert.match(getSuggestionGuide({ ...state, saveur: 'peche', emotion: 'fraîcheur', cible: 'adolescents', contraintes: ['Bio'] }).question, /affine/i);
+});
+
+test('vérifie et confirme la simulation avec le jeton du projet', async (t) => {
+  const pending = { exists: true, quantityKg: 5, customerSent: true, teamSent: false, retryAllowed: true };
+  const mock = t.mock.method(globalThis, 'fetch', async () => Response.json(pending, { status: 202 }));
+  assert.deepEqual(await submitOrder(access, 5), pending);
+  const [url, options] = mock.mock.calls[0].arguments;
+  assert.equal(url, `/api/projects/${access.id}/order`);
+  assert.deepEqual(JSON.parse(String(options?.body)), { quantityKg: 5, confirmed: true });
+  assert.deepEqual(await loadOrder(access), pending);
+  mock.mock.mockImplementation(async () => Response.json({ error: 'Service indisponible' }, { status: 503 }));
+  await assert.rejects(submitOrder(access, 5), /Service indisponible/);
 });

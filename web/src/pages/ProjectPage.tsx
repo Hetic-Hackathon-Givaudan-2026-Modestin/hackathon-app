@@ -34,6 +34,8 @@ import {
   type ProjectValues,
 } from '../lib/project';
 
+const knowdeUrl = 'https://www.knowde.com/search';
+
 const questionTitles: Record<keyof ProjectValues, string> = {
   fullName: 'Comment pouvons-nous vous appeler ?',
   company: 'Pour quelle entreprise imaginez-vous ce projet ?',
@@ -79,7 +81,7 @@ export function ProjectPage() {
       return;
     }
     if (!saved) {
-      setFlow('form');
+      setFlow('intro');
       return;
     }
     setAccess(saved);
@@ -179,7 +181,7 @@ export function ProjectPage() {
     setAnimateAcceptance(false);
     goTo(0);
     setMessage('');
-    setFlow('form');
+    setFlow('intro');
   }
 
   async function refreshStatus() {
@@ -233,7 +235,8 @@ export function ProjectPage() {
   }
 
   const title =
-    flow === 'done' ? 'Merci pour votre projet' : 'Définissons votre projet';
+    flow === 'done' ? 'Merci pour votre projet'
+      : flow === 'intro' ? 'Bienvenue chez Givaudan' : 'Définissons votre projet';
   const response = values[question.field];
   const reaction = ['fullName', 'company', 'email', 'productType', 'budgetPerKg', 'annualVolumeKg']
     .includes(question.field) ? String(Boolean(response)) : response;
@@ -247,7 +250,7 @@ export function ProjectPage() {
       title={title}
       bubble={speech.message}
       mood={speech.mood}
-      immersive={flow === 'form' || flow === 'submitting' ||
+      immersive={flow === 'intro' || flow === 'form' || flow === 'submitting' ||
         (flow === 'loading' && status === 'pending') || (flow === 'done' && status === 'accepted')}
       accepted={flow === 'done' && status === 'accepted'}
       animateAcceptance={flow === 'done' && status === 'accepted' && animateAcceptance}
@@ -255,6 +258,40 @@ export function ProjectPage() {
       illustration={flow === 'form' ? <ProjectIllustration field={question.field} values={values} /> : undefined}
       reactionKey={`${question.field}-${reaction}`}
     >
+      {flow === 'intro' && (
+        <section className="project__intro" aria-labelledby="intro-title">
+          <p className="project__intro-badge">Démo simulée · concept</p>
+          <h2 id="intro-title">Faisons connaissance</h2>
+          <p className="project__intro-copy">
+            Je vais prendre connaissance de vous et vous poser quelques questions
+            pour bien préparer votre projet et le jauger.
+          </p>
+          <ol className="project__intro-steps">
+            <li>
+              <strong>Quelques infos</strong>
+              <span>Vous, votre entreprise et votre idée de produit.</span>
+            </li>
+            <li>
+              <strong>Un premier regard</strong>
+              <span>Un très bon projet est approfondi avec moi, dans un chat.</span>
+            </li>
+            <li>
+              <strong>Un projet qui existe déjà ?</strong>
+              <span>
+                Si Givaudan a déjà travaillé dessus, je vous renvoie simplement vers le catalogue{' '}
+                <a href={knowdeUrl} target="_blank" rel="noopener noreferrer">Knowde</a>.
+              </span>
+            </li>
+          </ol>
+          <p className="project__muted">
+            Il s’agit d’une démonstration simulée : le score et les échanges sont fictifs
+            et ne remplacent aucune décision de Givaudan.
+          </p>
+          <div className="project__actions">
+            <Button type="button" onClick={() => setFlow('form')}>Commencer</Button>
+          </div>
+        </section>
+      )}
       {flow === 'form' && (
         <>
           <div className="project__progress">
@@ -496,15 +533,20 @@ export function ProjectPage() {
       )}
       {flow === 'done' && status !== 'accepted' && (
         <>
-          <h2>{status === 'rejected' ? 'Projet non retenu' : 'Projet en attente'}</h2>
+          <h2>{status === 'rejected' ? 'Cela existe déjà chez nous' : 'Projet en attente'}</h2>
           <p className="project__muted">
             {status === 'rejected'
-              ? 'Votre projet n’a pas été retenu selon les critères provisoires de la démonstration. La suite de ce parcours reste à définir.'
+              ? 'Givaudan a déjà travaillé sur un projet très proche du vôtre. Retrouvez directement les arômes correspondants dans le catalogue Knowde.'
               : 'Votre projet a été enregistré, mais son évaluation n’a pas pu être terminée. Des tentatives automatiques peuvent être prévues ; vous pouvez aussi réessayer manuellement.'}
           </p>
           {message && <p className="ui-field__error" role="alert">{message}</p>}
           {storageWarning && <p className="ui-field__error" role="alert">{storageWarning}</p>}
           <div className="project__actions">
+            {status === 'rejected' && (
+              <a className="ui-button ui-button--primary" href={knowdeUrl} target="_blank" rel="noopener noreferrer">
+                Ouvrir le catalogue Knowde <span aria-hidden="true">↗</span>
+              </a>
+            )}
             {status === 'pending' && access && <Button type="button" onClick={retryEvaluation}>Réessayer l’évaluation</Button>}
             {storageWarning && <Button type="button" onClick={retrySavingAccess}>Enregistrer l’accès</Button>}
             <Button type="button" variant="ghost" onClick={refreshStatus}>Actualiser le statut</Button>

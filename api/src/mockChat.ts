@@ -40,16 +40,41 @@ export function isSliders(value: unknown): value is Sliders {
   });
 }
 
+const flavorNames: Record<string, string> = {
+  peche: 'pêche', fraise: 'fraise', citron: 'citron', vanille: 'vanille',
+};
+
+function nextQuestion(state: MockState): string | null {
+  if (!state.saveur) return 'Quelle saveur recherchez-vous ?';
+  if (!state.emotion) return 'Quelle sensation souhaitez-vous évoquer ?';
+  if (!state.cible) return 'À qui s’adresse le produit ?';
+  if (!state.contraintes.length) return 'Avez-vous des contraintes : bio, halal, sans sucre ?';
+  return null;
+}
+
+function notes(state: Partial<MockState>): string[] {
+  return [
+    ...(state.saveur ? [`saveur ${flavorNames[state.saveur] ?? state.saveur}`] : []),
+    ...(state.emotion ? [`sensation de ${state.emotion}`] : []),
+    ...(state.cible ? [`cible ${state.cible}`] : []),
+    ...(state.contraintes?.length ? [`contraintes ${state.contraintes.join(', ')}`] : []),
+  ];
+}
+
 export function mockChat(request: MockRequest): MockResponse {
   const patch: Partial<MockState> = {};
+  let greeting = false;
+  let recap = false;
   if (request.trigger === 'slider') {
     patch.sliders = request.state.sliders;
   } else {
     const text = request.message.toLocaleLowerCase('fr').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    greeting = /\b(salut|bonjour|bonsoir|hello|coucou)\b/.test(text);
+    recap = text.includes('recap') || text.includes('resum');
     const flavors = ['peche', 'fraise', 'citron', 'vanille'];
     const flavor = flavors.find((item) => text.includes(item));
     if (flavor && flavor !== request.state.saveur) patch.saveur = flavor;
-    if ((text.includes('frais') || text.includes('fraiche')) && request.state.emotion !== 'fraîcheur')
+    if (/\b(frais|fraiche|fraicheur)\b/.test(text) && request.state.emotion !== 'fraîcheur')
       patch.emotion = 'fraîcheur';
     if (/\b(ados|adolescents)\b/.test(text) && request.state.cible !== 'adolescents')
       patch.cible = 'adolescents';
@@ -59,14 +84,19 @@ export function mockChat(request: MockRequest): MockResponse {
     if (constraints.some((value) => !request.state.contraintes.includes(value)))
       patch.contraintes = [...new Set([...request.state.contraintes, ...constraints])];
   }
-  const next = request.trigger === 'chat' && !patch.saveur && !request.state.saveur
-    ? 'Quelle saveur recherchez-vous ?' : null;
+  const merged: MockState = { ...request.state, ...patch };
+  const next = request.trigger === 'chat' ? nextQuestion(merged) : null;
+  const recorded = notes(patch);
+  const known = notes(merged);
+  let reply: string;
+  if (request.trigger === 'slider') reply = 'Les réglages simulés ont été mis à jour : j’ajuste le flacon en conséquence.';
+  else if (recorded.length) reply = `Très bien, j’ai noté : ${recorded.join(', ')}.`;
+  else if (recap)
+    reply = known.length ? `Voici votre brief simulé : ${known.join(', ')}.` : 'Votre brief est encore vide, commençons par la saveur.';
+  else if (greeting) reply = 'Bonjour ! Ravi de vous accueillir dans le studio. Je prépare votre flacon au fil de notre échange.';
+  else reply = 'Je n’ai pas reconnu de nouvelle information dans ce message simulé, mais je reste à l’écoute.';
   return {
-    reply: request.trigger === 'slider'
-      ? 'Les réglages simulés ont été mis à jour.'
-      : Object.keys(patch).length
-        ? 'J’ai ajouté les éléments reconnus au brief simulé.'
-        : 'Je n’ai reconnu aucune nouvelle information dans ce message simulé.',
+    reply,
     patch,
     references: [],
     events: [],
