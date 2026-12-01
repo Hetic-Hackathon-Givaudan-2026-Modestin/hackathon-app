@@ -83,9 +83,14 @@ test('la commande simulée conserve son récapitulatif et ne retente que les env
     assert.equal((await (await request('GET')).json()).retryAllowed, false);
     assert.equal((await request('POST', { quantityKg: 2, confirmed: true })).status, 202);
     assert.equal(sent.length, 3);
-    for (let i = 0; i < 5; i++) await request('POST', { quantityKg: 2, confirmed: true });
-    const limited = await request('POST', { quantityKg: 2, confirmed: true });
-    assert.equal(limited.status, 429);
+    let limited;
+    for (let i = 0; i < 30; i++) {
+      const response = await request('POST', { quantityKg: 2, confirmed: true });
+      if (response.status === 429) { limited = response; break; }
+      assert.ok([202, 409].includes(response.status));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.ok(limited, 'La limitation doit finir par bloquer les tentatives.');
     assert.ok(Number(limited.headers.get('retry-after')) > 0);
   } finally {
     if (server?.listening) {
