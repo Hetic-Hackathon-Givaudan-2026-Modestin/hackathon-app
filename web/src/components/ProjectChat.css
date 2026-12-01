@@ -46,6 +46,7 @@
 .studio__canvas { text-align: center; }
 .studio__visual { display: grid; place-items: center; min-height: 15rem; border-radius: var(--radius); background: #100e11; }
 .studio__orb { width: min(45%, 11rem); aspect-ratio: 1; border-radius: 45% 55% 60% 40%; background: radial-gradient(circle at 35% 35%, #ffe1b7, #ef8886 60%, #ae254c); box-shadow: 0 0 3rem #ad496077; }
+.studio__canvas .studio__scene-caption { margin: 0.5rem 0 1rem; color: #d3bfc7; font-size: 0.75rem; }
 .studio__canvas .givbot { width: 100px; }
 .studio__brief { margin: 0; }
 .studio__brief div { display: flex; justify-content: space-between; gap: 1rem; padding: 0.7rem 0; border-bottom: 1px solid #39343b; }

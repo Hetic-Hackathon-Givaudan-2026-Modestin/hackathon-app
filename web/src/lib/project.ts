@@ -65,6 +65,22 @@ export const projectStepLabels = [
   'Positionnement',
 ];
 
+export const projectQuestions: { step: ProjectStep; field: keyof ProjectValues }[] = [
+  { step: 'general', field: 'fullName' },
+  { step: 'general', field: 'company' },
+  { step: 'general', field: 'role' },
+  { step: 'general', field: 'email' },
+  { step: 'general', field: 'workedWithGivaudan' },
+  { step: 'product', field: 'market' },
+  { step: 'product', field: 'productType' },
+  { step: 'budget', field: 'budgetPerKg' },
+  { step: 'volume', field: 'annualVolumeKg' },
+  { step: 'salesZone', field: 'salesZone' },
+  { step: 'stage', field: 'projectStage' },
+  { step: 'launch', field: 'launchTiming' },
+  { step: 'positioning', field: 'positioning' },
+];
+
 // Les listes d'options sont provisoires, à confirmer avec le produit.
 export const roleOptions: Option[] = [
   { value: 'rd', label: 'R&D / Formulation' },
@@ -199,4 +215,9 @@ export function validateProjectStep(
 
 export function validateStep(step: ProjectStep, values: ProjectValues): ProjectErrors {
   return step === 'general' ? validateGeneral(values) : validateProjectStep(step, values);
+}
+
+export function validateQuestion(question: (typeof projectQuestions)[number], values: ProjectValues): ProjectErrors {
+  const error = validateStep(question.step, values)[question.field];
+  return error ? { [question.field]: error } : {};
 }

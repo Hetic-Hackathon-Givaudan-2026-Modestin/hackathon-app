@@ -1,0 +1,52 @@
+.studio-robots {
+  overflow: hidden;
+  margin-top: 0.8rem;
+  border: 1px solid rgb(232 190 168 / 14%);
+  border-radius: var(--radius);
+  background: radial-gradient(ellipse at 50% 70%, #593442, transparent 65%),
+    linear-gradient(160deg, #211921, #100e11);
+}
+
+.studio-robots__scene {
+  display: block;
+  width: 100%;
+  max-height: 12rem;
+}
+
+.studio-robots__robot {
+  animation: studio-robots-breathe 3s ease-in-out infinite;
+}
+
+.studio-robots__tube {
+  animation: studio-robots-pass 5s ease-in-out infinite;
+}
+
+.studio-robots__sparkles {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: studio-robots-sparkle 2.5s ease-in-out infinite;
+}
+
+@keyframes studio-robots-pass {
+  0%, 15%, 100% { transform: translateX(0); }
+  40%, 60% { transform: translateX(116px); }
+  85% { transform: translateX(0); }
+}
+
+@keyframes studio-robots-breathe {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+
+@keyframes studio-robots-sparkle {
+  0%, 100% { opacity: 0.25; transform: scale(0.8); }
+  50% { opacity: 0.9; transform: scale(1.1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-robots__robot,
+  .studio-robots__tube,
+  .studio-robots__sparkles {
+    animation: none;
+  }
+}

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ProjectLayout } from '../components/ProjectLayout';
 import { ProjectChat } from '../components/ProjectChat';
+import { ProjectIllustration } from '../components/ProjectIllustration';
 import { Button } from '../components/ui/Button';
 import { RadioGroupField } from '../components/ui/RadioGroupField';
-import { SelectField } from '../components/ui/SelectField';
 import { Stepper } from '../components/ui/Stepper';
 import { TextField } from '../components/ui/TextField';
 import { useFormValues } from '../hooks/useFormValues';
@@ -23,23 +23,30 @@ import {
   launchTimingOptions,
   marketOptions,
   positioningOptions,
+  projectQuestions,
   projectStageOptions,
   projectStepLabels,
   projectSteps,
   roleOptions,
   salesZoneOptions,
-  validateStep,
+  validateQuestion,
   workedWithOptions,
-  type ProjectStep,
+  type ProjectValues,
 } from '../lib/project';
 
-const questionTitles: Record<Exclude<ProjectStep, 'general'>, string> = {
-  product: 'Quel type de produit souhaitez-vous développer ?',
-  budget: 'Quel budget prévoyez-vous par kg d’arôme ?',
-  volume: 'Quel volume d’arôme pensez-vous acheter sur un an ?',
+const questionTitles: Record<keyof ProjectValues, string> = {
+  fullName: 'Comment pouvons-nous vous appeler ?',
+  company: 'Pour quelle entreprise imaginez-vous ce projet ?',
+  role: 'Quel est votre rôle dans cette aventure ?',
+  email: 'Comment pouvons-nous vous contacter ?',
+  workedWithGivaudan: 'Nous connaissons-nous déjà ?',
+  market: 'Dans quel univers votre projet prend-il vie ?',
+  productType: 'Quel produit imaginez-vous ?',
+  budgetPerKg: 'Quel budget imaginez-vous pour votre arôme ?',
+  annualVolumeKg: 'Quel volume d’arôme envisagez-vous sur un an ?',
   salesZone: 'Où le produit sera-t-il vendu ?',
-  stage: 'À quel stade d’avancement se trouve le projet ?',
-  launch: 'Quand souhaitez-vous lancer le produit ?',
+  projectStage: 'Où en êtes-vous dans votre projet ?',
+  launchTiming: 'Quand souhaitez-vous donner vie à votre projet ?',
   positioning: 'Comment positionnez-vous le produit ?',
 };
 
@@ -50,13 +57,16 @@ export function ProjectPage() {
   const [attempted, setAttempted] = useState(false);
   const [access, setAccess] = useState<ProjectAccess | null>(null);
   const [status, setStatus] = useState<ProjectStatus>();
+  const [score, setScore] = useState<number | null>(null);
   const [message, setMessage] = useState('');
   const [storageWarning, setStorageWarning] = useState('');
   const [restoreVersion, setRestoreVersion] = useState(0);
   const [showChat, setShowChat] = useState(false);
   const [animateAcceptance, setAnimateAcceptance] = useState(false);
   const submitting = useRef(false);
-  const step = projectSteps[stepIndex]!;
+  const question = projectQuestions[stepIndex]!;
+  const step = question.step;
+  const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     let saved: ProjectAccess | null;
@@ -76,7 +86,8 @@ export function ProjectPage() {
     const controller = new AbortController();
     getProjectStatus(saved, controller.signal).then(
       (result) => {
-        setStatus(result);
+        setStatus(result.status);
+        setScore(result.score);
         setFlow('done');
       },
       () => {
@@ -102,7 +113,7 @@ export function ProjectPage() {
     return () => window.clearTimeout(timeout);
   }, [animateAcceptance]);
 
-  const errors = attempted ? validateStep(step, values) : {};
+  const errors = attempted ? validateQuestion(question, values) : {};
   const hasErrors = Object.keys(errors).length > 0;
   const speech = getBotSpeech(flow, step, values, hasErrors, status);
 
@@ -111,19 +122,25 @@ export function ProjectPage() {
     setAttempted(false);
   }
 
+  useEffect(() => {
+    if (flow === 'form' && stepIndex > 0) heading.current?.focus();
+  }, [flow, stepIndex]);
+
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     if (submitting.current) return;
-    if (Object.keys(validateStep(step, values)).length > 0) {
+    if (Object.keys(validateQuestion(question, values)).length > 0) {
       setAttempted(true);
       return;
     }
-    if (stepIndex < projectSteps.length - 1) {
+    if (stepIndex < projectQuestions.length - 1) {
       goTo(stepIndex + 1);
       return;
     }
-    if (Object.keys(validateStep('general', values)).length > 0) {
-      setStepIndex(0);
+    const invalidIndex = projectQuestions.findIndex((item) =>
+      Object.keys(validateQuestion(item, values)).length > 0);
+    if (invalidIndex !== -1) {
+      setStepIndex(invalidIndex);
       setAttempted(true);
       return;
     }
@@ -136,6 +153,7 @@ export function ProjectPage() {
       setAnimateAcceptance(created.status === 'accepted');
       setAccess({ id: created.id, accessToken: created.accessToken });
       setStatus(created.status);
+      setScore(created.score);
       try {
         saveProjectAccess(window.localStorage, created);
         setStorageWarning('');
@@ -169,8 +187,9 @@ export function ProjectPage() {
     setFlow('loading');
     try {
       const result = await getProjectStatus(access);
-      setAnimateAcceptance(status === 'pending' && result === 'accepted');
-      setStatus(result);
+      setAnimateAcceptance(status === 'pending' && result.status === 'accepted');
+      setStatus(result.status);
+      setScore(result.score);
       setFlow('done');
     } catch {
       setFlow('restore-error');
@@ -185,9 +204,10 @@ export function ProjectPage() {
     setFlow('submitting');
     try {
       const result = await retryProjectEvaluation(access);
-      setAnimateAcceptance(result === 'accepted');
-      setStatus(result);
-      if (result === 'pending')
+      setAnimateAcceptance(result.status === 'accepted');
+      setStatus(result.status);
+      setScore(result.score);
+      if (result.status === 'pending')
         setMessage('L’évaluation est toujours indisponible. Vous pourrez réessayer plus tard.');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'La réévaluation a échoué. Actualisez le statut.');
@@ -209,6 +229,9 @@ export function ProjectPage() {
 
   const title =
     flow === 'done' ? 'Merci pour votre projet' : 'Définissons votre projet';
+  const response = values[question.field];
+  const reaction = ['fullName', 'company', 'email', 'productType', 'budgetPerKg', 'annualVolumeKg']
+    .includes(question.field) ? String(Boolean(response)) : response;
 
   if (showChat && access) {
     return <ProjectChat access={access} onBack={() => setShowChat(false)} />;
@@ -223,193 +246,190 @@ export function ProjectPage() {
         (flow === 'loading' && status === 'pending') || (flow === 'done' && status === 'accepted')}
       accepted={flow === 'done' && status === 'accepted'}
       animateAcceptance={flow === 'done' && status === 'accepted' && animateAcceptance}
+      inQuestionnaire={flow === 'form'}
+      illustration={flow === 'form' ? <ProjectIllustration field={question.field} values={values} /> : undefined}
+      reactionKey={`${question.field}-${reaction}`}
     >
       {flow === 'form' && (
         <>
-          <Stepper steps={projectStepLabels} current={stepIndex} />
+          <div className="project__progress">
+            <p>Votre parcours <span>{String(stepIndex + 1).padStart(2, '0')} / {projectQuestions.length}</span></p>
+            <Stepper steps={projectStepLabels} current={projectSteps.indexOf(step)} />
+          </div>
           {message && <p className="ui-field__error" role="alert">{message}</p>}
           {storageWarning && <p className="ui-field__error" role="alert">{storageWarning}</p>}
           {access && <p className="project__muted">Un nouvel envoi remplacera l’accès au projet précédent dans ce navigateur.</p>}
-          <form key={step} onSubmit={onSubmit} noValidate>
-            {step === 'general' ? (
+          <form key={question.field} onSubmit={onSubmit} noValidate>
+            <div className="project__question-heading">
+              <span className="project__eyebrow">{projectStepLabels[projectSteps.indexOf(step)]}</span>
+              <h2 ref={heading} tabIndex={-1}>{questionTitles[question.field]}</h2>
+              <p>Prenons le temps de dessiner votre projet, ensemble.</p>
+            </div>
+            {question.field === 'fullName' && (
+              <TextField
+                id="fullName"
+                name="fullName"
+                label="Prénom et nom"
+                autoComplete="name"
+                value={values.fullName}
+                onChange={onChange}
+                error={errors.fullName}
+                placeholder="Votre prénom et votre nom"
+              />
+            )}
+            {question.field === 'company' && (
+              <TextField
+                id="company"
+                name="company"
+                label="Entreprise"
+                autoComplete="organization"
+                value={values.company}
+                onChange={onChange}
+                error={errors.company}
+                placeholder="Le nom de votre entreprise"
+              />
+            )}
+            {question.field === 'role' && (
+              <RadioGroupField
+                name="role"
+                label="Votre rôle"
+                options={roleOptions}
+                value={values.role}
+                onChange={onChange}
+                error={errors.role}
+              />
+            )}
+            {question.field === 'email' && (
+              <TextField
+                id="email"
+                name="email"
+                type="email"
+                label="Email professionnel"
+                autoComplete="email"
+                value={values.email}
+                onChange={onChange}
+                error={errors.email}
+                placeholder="vous@entreprise.fr"
+              />
+            )}
+            {question.field === 'workedWithGivaudan' && (
+              <RadioGroupField
+                name="workedWithGivaudan"
+                label="Avez-vous déjà travaillé avec Givaudan ?"
+                options={workedWithOptions}
+                value={values.workedWithGivaudan}
+                onChange={onChange}
+                error={errors.workedWithGivaudan}
+              />
+            )}
+            {question.field === 'market' && (
+              <RadioGroupField
+                name="market"
+                label="Secteur du produit"
+                options={marketOptions}
+                value={values.market}
+                onChange={onChange}
+                error={errors.market}
+              />
+            )}
+            {question.field === 'productType' && (
+              <TextField
+                id="productType"
+                name="productType"
+                label="Type de produit (ex. boisson gazeuse, yaourt)"
+                value={values.productType}
+                onChange={onChange}
+                error={errors.productType}
+                maxLength={200}
+                placeholder="Par exemple : une boisson pétillante"
+              />
+            )}
+            {step === 'budget' && (
               <>
-                <h2>Parlez-nous de vous et de votre projet</h2>
-                <div className="project__grid">
-                  <TextField
-                    id="fullName"
-                    name="fullName"
-                    label="Prénom et nom"
-                    autoComplete="name"
-                    value={values.fullName}
-                    onChange={onChange}
-                    error={errors.fullName}
-                  />
-                  <TextField
-                    id="company"
-                    name="company"
-                    label="Entreprise"
-                    autoComplete="organization"
-                    value={values.company}
-                    onChange={onChange}
-                    error={errors.company}
-                  />
-                  <SelectField
-                    id="role"
-                    name="role"
-                    label="Rôle"
-                    placeholder="Choisissez"
-                    options={roleOptions}
-                    value={values.role}
-                    onChange={onChange}
-                    error={errors.role}
-                  />
-                  <TextField
-                    id="email"
-                    name="email"
-                    type="email"
-                    label="Email professionnel"
-                    autoComplete="email"
-                    value={values.email}
-                    onChange={onChange}
-                    error={errors.email}
-                  />
-                </div>
-                <RadioGroupField
-                  name="workedWithGivaudan"
-                  label="Avez-vous déjà travaillé avec Givaudan ?"
-                  options={workedWithOptions}
-                  value={values.workedWithGivaudan}
+                <TextField
+                  id="budgetPerKg"
+                  name="budgetPerKg"
+                  label="Budget prévu par kg d’arôme"
+                  type="number"
+                  min="0.01"
+                  max="1000000"
+                  step="0.01"
+                  value={values.budgetPerKg}
                   onChange={onChange}
-                  error={errors.workedWithGivaudan}
+                  error={errors.budgetPerKg}
+                  trailing={<span>€/kg</span>}
                 />
-                <div className="project__actions">
-                  <Button type="submit">Continuer</Button>
-                </div>
-              </>
-            ) : (
-              <>
-                <h2>{questionTitles[step]}</h2>
-                {step === 'product' && (
-                  <>
-                    <SelectField
-                      id="market"
-                      name="market"
-                      label="Secteur du produit"
-                      placeholder="Choisissez"
-                      options={marketOptions}
-                      value={values.market}
-                      onChange={onChange}
-                      error={errors.market}
-                    />
-                    <TextField
-                      id="productType"
-                      name="productType"
-                      label="Type de produit (ex. boisson gazeuse, yaourt)"
-                      value={values.productType}
-                      onChange={onChange}
-                      error={errors.productType}
-                      maxLength={200}
-                    />
-                  </>
-                )}
-                {step === 'budget' && (
-                  <>
-                    <TextField
-                      id="budgetPerKg"
-                      name="budgetPerKg"
-                      label="Budget prévu par kg d’arôme"
-                      type="number"
-                      min="0.01"
-                      max="1000000"
-                      step="0.01"
-                      value={values.budgetPerKg}
-                      onChange={onChange}
-                      error={errors.budgetPerKg}
-                      trailing={<span>€/kg</span>}
-                    />
-                    <p className="project__muted">Laissez vide si le budget n’est pas encore défini.</p>
-                  </>
-                )}
-                {step === 'volume' && (
-                  <>
-                    <TextField
-                      id="annualVolumeKg"
-                      name="annualVolumeKg"
-                      label="Volume d’arôme acheté en un an"
-                      type="number"
-                      min="0.01"
-                      max="1000000000"
-                      step="0.01"
-                      value={values.annualVolumeKg}
-                      onChange={onChange}
-                      error={errors.annualVolumeKg}
-                      trailing={<span>kg/an</span>}
-                    />
-                    <p className="project__muted">Il s’agit du volume d’arôme acheté, pas du volume de produit fabriqué. Laissez vide si vous ne le connaissez pas encore.</p>
-                  </>
-                )}
-                {step === 'salesZone' && (
-                  <SelectField
-                    id="salesZone"
-                    name="salesZone"
-                    label="Zone géographique de vente"
-                    placeholder="Choisissez"
-                    options={salesZoneOptions}
-                    value={values.salesZone}
-                    onChange={onChange}
-                    error={errors.salesZone}
-                  />
-                )}
-                {step === 'stage' && (
-                  <SelectField
-                    id="projectStage"
-                    name="projectStage"
-                    label="Avancement du projet"
-                    placeholder="Choisissez"
-                    options={projectStageOptions}
-                    value={values.projectStage}
-                    onChange={onChange}
-                    error={errors.projectStage}
-                  />
-                )}
-                {step === 'launch' && (
-                  <SelectField
-                    id="launchTiming"
-                    name="launchTiming"
-                    label="Date de lancement souhaitée"
-                    placeholder="Choisissez"
-                    options={launchTimingOptions}
-                    value={values.launchTiming}
-                    onChange={onChange}
-                    error={errors.launchTiming}
-                  />
-                )}
-                {step === 'positioning' && (
-                  <SelectField
-                    id="positioning"
-                    name="positioning"
-                    label="Positionnement prix / gamme"
-                    placeholder="Choisissez"
-                    options={positioningOptions}
-                    value={values.positioning}
-                    onChange={onChange}
-                    error={errors.positioning}
-                  />
-                )}
-                <div className="project__actions">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => goTo(stepIndex - 1)}
-                  >
-                    Retour
-                  </Button>
-                  <Button type="submit">
-                    {stepIndex === projectSteps.length - 1 ? 'Envoyer mon projet' : 'Continuer'}
-                  </Button>
-                </div>
+                <p className="project__muted">Laissez vide si le budget n’est pas encore défini.</p>
               </>
             )}
+            {step === 'volume' && (
+              <>
+                <TextField
+                  id="annualVolumeKg"
+                  name="annualVolumeKg"
+                  label="Volume d’arôme acheté en un an"
+                  type="number"
+                  min="0.01"
+                  max="1000000000"
+                  step="0.01"
+                  value={values.annualVolumeKg}
+                  onChange={onChange}
+                  error={errors.annualVolumeKg}
+                  trailing={<span>kg/an</span>}
+                />
+                <p className="project__muted">Il s’agit du volume d’arôme acheté, pas du volume de produit fabriqué. Laissez vide si vous ne le connaissez pas encore.</p>
+              </>
+            )}
+            {step === 'salesZone' && (
+              <RadioGroupField
+                name="salesZone"
+                label="Zone géographique de vente"
+                options={salesZoneOptions}
+                value={values.salesZone}
+                onChange={onChange}
+                error={errors.salesZone}
+              />
+            )}
+            {step === 'stage' && (
+              <RadioGroupField
+                name="projectStage"
+                label="Avancement du projet"
+                options={projectStageOptions}
+                value={values.projectStage}
+                onChange={onChange}
+                error={errors.projectStage}
+              />
+            )}
+            {step === 'launch' && (
+              <RadioGroupField
+                name="launchTiming"
+                label="Date de lancement souhaitée"
+                options={launchTimingOptions}
+                value={values.launchTiming}
+                onChange={onChange}
+                error={errors.launchTiming}
+              />
+            )}
+            {step === 'positioning' && (
+              <RadioGroupField
+                name="positioning"
+                label="Positionnement prix / gamme"
+                options={positioningOptions}
+                value={values.positioning}
+                onChange={onChange}
+                error={errors.positioning}
+              />
+            )}
+            <div className="project__actions">
+              {stepIndex > 0 && (
+                <Button type="button" variant="ghost" onClick={() => goTo(stepIndex - 1)}>
+                  Retour
+                </Button>
+              )}
+              <Button type="submit">
+                {stepIndex === projectQuestions.length - 1 ? 'Envoyer mon projet' : 'Continuer'}
+              </Button>
+            </div>
           </form>
         </>
       )}
@@ -436,20 +456,48 @@ export function ProjectPage() {
           </div>
         </>
       )}
-      {flow === 'done' && (
+      {flow === 'done' && status === 'accepted' && (
+        <section className="project__celebration" aria-labelledby="accepted-title">
+          <p className="project__celebration-eyebrow">Une nouvelle histoire commence</p>
+          <h2 id="accepted-title">Votre projet est accepté<span aria-hidden="true">.</span></h2>
+          <p className="project__celebration-copy">
+            Votre projet répond aux critères provisoires de la démonstration.
+            Continuons à l’imaginer ensemble avec GivBot.
+          </p>
+          {score !== null && (
+            <div className="project__score">
+              <p className="project__score-label">Votre score final</p>
+              <p className="project__score-number">
+                <strong>{score}</strong><span> / 100</span>
+              </p>
+              <p className="project__score-note">
+                Barème provisoire, incluant la pénalité éventuelle.
+              </p>
+            </div>
+          )}
+          {message && <p className="project__celebration-alert" role="alert">{message}</p>}
+          {storageWarning && <p className="project__celebration-alert" role="alert">{storageWarning}</p>}
+          <div className="project__celebration-actions">
+            {access && <Button type="button" onClick={() => setShowChat(true)}>Discuter avec GivBot <span aria-hidden="true">↗</span></Button>}
+            {storageWarning && <Button type="button" variant="ghost" onClick={retrySavingAccess}>Enregistrer l’accès</Button>}
+            <div className="project__celebration-secondary">
+              <Button type="button" variant="ghost" onClick={refreshStatus}>Actualiser le statut</Button>
+              <Button type="button" variant="ghost" onClick={restart}>Déposer un autre projet</Button>
+            </div>
+          </div>
+        </section>
+      )}
+      {flow === 'done' && status !== 'accepted' && (
         <>
-          <h2>{status === 'accepted' ? 'Projet accepté' : status === 'rejected' ? 'Projet non retenu' : 'Projet en attente'}</h2>
+          <h2>{status === 'rejected' ? 'Projet non retenu' : 'Projet en attente'}</h2>
           <p className="project__muted">
-            {status === 'accepted'
-              ? 'Votre projet a été accepté selon les critères provisoires de la démonstration. Vous pouvez maintenant échanger avec GivBot.'
-              : status === 'rejected'
-                ? 'Votre projet n’a pas été retenu selon les critères provisoires de la démonstration. La suite de ce parcours reste à définir.'
-                : 'Votre projet a été enregistré, mais son évaluation n’a pas pu être terminée. Des tentatives automatiques peuvent être prévues ; vous pouvez aussi réessayer manuellement.'}
+            {status === 'rejected'
+              ? 'Votre projet n’a pas été retenu selon les critères provisoires de la démonstration. La suite de ce parcours reste à définir.'
+              : 'Votre projet a été enregistré, mais son évaluation n’a pas pu être terminée. Des tentatives automatiques peuvent être prévues ; vous pouvez aussi réessayer manuellement.'}
           </p>
           {message && <p className="ui-field__error" role="alert">{message}</p>}
           {storageWarning && <p className="ui-field__error" role="alert">{storageWarning}</p>}
           <div className="project__actions">
-            {status === 'accepted' && access && <Button type="button" onClick={() => setShowChat(true)}>Discuter avec GivBot</Button>}
             {status === 'pending' && access && <Button type="button" onClick={retryEvaluation}>Réessayer l’évaluation</Button>}
             {storageWarning && <Button type="button" onClick={retrySavingAccess}>Enregistrer l’accès</Button>}
             <Button type="button" variant="ghost" onClick={refreshStatus}>Actualiser le statut</Button>

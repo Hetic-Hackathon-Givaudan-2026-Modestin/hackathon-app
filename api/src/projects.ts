@@ -110,6 +110,7 @@ export function projectsRouter(db: pg.Pool, score: Scorer, demoMode = false): Ro
     res.status(201).json({
       id: rows[0].id,
       status: rows[0].status,
+      score: projectScore,
       accessToken: token,
       ...(demoMode ? { demoMode: true } : {}),
     });
@@ -140,16 +141,16 @@ export function projectsRouter(db: pg.Pool, score: Scorer, demoMode = false): Ro
     }
     entry.count += 1;
     retryAttempts.set(ip, entry);
-    const status = await retryProject(db, score, id, hash(match[1]!));
-    if (status === 'unauthorized') {
+    const result = await retryProject(db, score, id, hash(match[1]!));
+    if (result === 'unauthorized') {
       res.status(401).json({ error: 'Accès au projet refusé.' });
       return;
     }
-    if (status === 'conflict') {
+    if (result === 'conflict') {
       res.status(409).json({ error: 'Le projet est déjà évalué ou son évaluation est en cours.' });
       return;
     }
-    res.json({ id, status });
+    res.json({ id, ...result });
   });
 
   router.get('/projects/:id', async (req, res) => {
@@ -161,7 +162,7 @@ export function projectsRouter(db: pg.Pool, score: Scorer, demoMode = false): Ro
       return;
     }
     const { rows } = await db.query(
-      'SELECT id, status, access_token_hash, created_at AS "createdAt" FROM projects WHERE id = $1',
+      'SELECT id, status, score, access_token_hash, created_at AS "createdAt" FROM projects WHERE id = $1',
       [id],
     );
     const row = rows[0];
@@ -171,7 +172,7 @@ export function projectsRouter(db: pg.Pool, score: Scorer, demoMode = false): Ro
       res.status(401).json({ error: 'Accès au projet refusé.' });
       return;
     }
-    res.json({ id: row.id, status: row.status, createdAt: row.createdAt });
+    res.json({ id: row.id, status: row.status, score: row.score, createdAt: row.createdAt });
   });
 
   return router;

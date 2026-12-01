@@ -6,9 +6,11 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "migrate": "node dist/migrate.js",
+    "import:catalogue": "node dist/importCatalogue.js",
     "start": "node dist/index.js"
   },
   "dependencies": {
+    "csv-parse": "^7.0.3",
     "express": "^5.3.0",
     "pg": "^8.23.1"
   },

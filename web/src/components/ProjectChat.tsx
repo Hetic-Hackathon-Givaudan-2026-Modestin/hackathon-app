@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { GivBot } from './GivBot';
+import { StudioRobots } from './StudioRobots';
 import { Button } from './ui/Button';
 import { TextareaField } from './ui/TextareaField';
 import { TextField } from './ui/TextField';
@@ -128,6 +129,8 @@ export function ProjectChat({ access, onBack }: Props) {
           <section className="studio__panel studio__canvas" aria-labelledby="canvas-title">
             <h2 id="canvas-title">02 · Univers sensoriel</h2>
             <div className="studio__visual"><div className="studio__orb" /></div>
+            <StudioRobots />
+            <p className="studio__scene-caption">Animation illustrative · aucune formulation réelle</p>
             {data.mock && sliders ? (
               <>
                 <p>Réglages simulés, sans effet sur une formulation réelle.</p>

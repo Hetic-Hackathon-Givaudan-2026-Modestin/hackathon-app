@@ -14,8 +14,57 @@ import { projectsRouter } from '../dist/projects.js';
 import { createClaudeScorer, createScorer } from '../dist/scoring.js';
 import { retryNextProject, startEvaluationRetries } from '../dist/evaluationRetry.js';
 import { chatRouter } from '../dist/chat.js';
+import { importCatalogue, parseCatalogue } from '../dist/importCatalogue.js';
+import { assertProductionSchema, validateProductionDatabaseUrl } from '../dist/productionMigration.js';
 
 const execFileAsync = promisify(execFile);
+
+const catalogueHeader = 'ref;nom;famille;role;naturel;vegan;halal;casher;dosage_boisson_lactee;notes;profil_knowde';
+const catalogueRow = 'TEST-1;"Arôme; fictif";Fraise;Arôme;True;False;True;True;0.1 %;;profil fictif';
+
+test('la migration de production exige TLS vérifié et un schéma privé', async () => {
+  validateProductionDatabaseUrl('postgresql://user:password@db.example/app?sslmode=verify-full');
+  for (const url of [
+    'postgresql://user:password@db.example/app',
+    'postgresql://user:password@db.example/app?sslmode=require',
+    'postgresql://user:password@db.example/app?sslmode=verify-full&sslmode=disable',
+    'postgresql://user:password@db.example/app?sslmode=verify-full&options=unsafe',
+  ]) {
+    assert.throws(() => validateProductionDatabaseUrl(url), /DATABASE_URL/);
+  }
+  const safe = {
+    schemas: ['hackathon_private', 'pg_catalog'],
+    anon_exists: true,
+    authenticated_exists: true,
+    anon_access: false,
+    authenticated_access: false,
+    can_create: true,
+  };
+  const client = (state) => ({ query: async () => ({ rows: [state] }) });
+  await assertProductionSchema(client(safe));
+  for (const change of [
+    { schemas: ['public', 'pg_catalog'] },
+    { anon_exists: false },
+    { anon_access: true },
+    { authenticated_access: true },
+    { can_create: false },
+  ]) {
+    await assert.rejects(assertProductionSchema(client({ ...safe, ...change })), /schéma/);
+  }
+});
+
+test('import catalogue : validation du CSV et conservation des valeurs inconnues', () => {
+  const rows = parseCatalogue(`\ufeff${catalogueHeader}\n${catalogueRow}\n`);
+  assert.equal(rows[0].nom, 'Arôme; fictif');
+  assert.equal(rows[0].vegan, false);
+  assert.equal(rows[0].dosage_boisson_lactee, 0.1);
+  assert.equal(rows[0].notes, null);
+  assert.equal(parseCatalogue(`${catalogueHeader}\n${catalogueRow.replace('True;False', ';False')}`).at(0).naturel, null);
+  assert.throws(() => parseCatalogue(`${catalogueHeader}\n${catalogueRow}\n${catalogueRow}`), /double/);
+  assert.throws(() => parseCatalogue(`${catalogueHeader}\n${catalogueRow.replace('0.1 %', 'n/a')}`), /dosage invalide/);
+  assert.throws(() => parseCatalogue(`${catalogueHeader}\n${catalogueRow.replace('True;False', 'inconnu;False')}`), /booléen invalide/);
+  assert.throws(() => parseCatalogue('ref;nom\nTEST;test'), /colonnes CSV incorrectes/);
+});
 
 test('le scoring utilise un délai de 120 secondes et signale les erreurs', async (t) => {
   const project = {
@@ -247,6 +296,15 @@ test('API : base PostgreSQL et service IA simulé', { timeout: 60000 }, async (t
       await db.query(await readFile(new URL('../../db/migrations/006-project-evaluation-retry.sql', import.meta.url), 'utf8'));
       const unchanged = await db.query('SELECT evaluation_retry_at FROM projects WHERE id = $1', [legacyId]);
       assert.equal(unchanged.rows[0].evaluation_retry_at, null);
+      assert.equal(await importCatalogue(db, `${catalogueHeader}\n${catalogueRow}`), 1);
+      assert.equal(await importCatalogue(db, `${catalogueHeader}\n${catalogueRow.replace('Fraise', 'Citron')}`), 1);
+      const imported = await db.query('SELECT ref, nom, famille, vegan, dosage_boisson_lactee FROM knowde_catalogue');
+      assert.equal(imported.rows.length, 1);
+      assert.equal(imported.rows[0].famille, 'Citron');
+      assert.equal(imported.rows[0].vegan, false);
+      assert.equal(Number(imported.rows[0].dosage_boisson_lactee), 0.1);
+      await assert.rejects(importCatalogue(db, `${catalogueHeader}\n${catalogueRow}\n${catalogueRow}`), /double/);
+      assert.equal((await db.query('SELECT famille FROM knowde_catalogue')).rows[0].famille, 'Citron');
       await db.query("UPDATE projects SET evaluation_retry_at = now() - interval '1 second' WHERE id = $1", [legacyId]);
       const restarted = new pg.Pool({ connectionString: databaseUrl.toString() });
       const stop = startEvaluationRetries(restarted, async () => 70);
@@ -624,8 +682,9 @@ test('API : base PostgreSQL et service IA simulé', { timeout: 60000 }, async (t
       assert.equal(response.headers.get('cache-control'), 'no-store');
       const created = await response.json();
       assert.equal(created.status, 'accepted');
+      assert.equal(created.score, 65);
       assert.ok(created.accessToken.length >= 40);
-      assert.deepEqual(Object.keys(created).sort(), ['accessToken', 'id', 'status']);
+      assert.deepEqual(Object.keys(created).sort(), ['accessToken', 'id', 'score', 'status']);
 
       const call = scoringRequests.at(-1);
       assert.equal(call.url, '/score');
@@ -658,6 +717,7 @@ test('API : base PostgreSQL et service IA simulé', { timeout: 60000 }, async (t
       scoringResponse = { status: 200, body: { score: 64 } };
       const created = await (await createProject(project)).json();
       assert.equal(created.status, 'rejected');
+      assert.equal(created.score, 64);
       assert.equal((await projectRow(created.id)).score, 64);
     });
 
@@ -667,6 +727,7 @@ test('API : base PostgreSQL et service IA simulé', { timeout: 60000 }, async (t
         ...project, annualVolumeKg: 100, positioning: 'entry',
       })).json();
       assert.equal(created.status, 'rejected');
+      assert.equal(created.score, 60);
       assert.equal((await projectRow(created.id)).score, 60);
     });
 
@@ -676,6 +737,7 @@ test('API : base PostgreSQL et service IA simulé', { timeout: 60000 }, async (t
         ...project, workedWithGivaudan: true, annualVolumeKg: null, budgetPerKg: null,
       })).json();
       assert.equal(created.status, 'accepted');
+      assert.equal(created.score, null);
       assert.equal(scoringRequests.length, before);
       const row = await projectRow(created.id);
       assert.equal(row.decision_reason, 'existing-client');
@@ -719,14 +781,14 @@ test('API : base PostgreSQL et service IA simulé', { timeout: 60000 }, async (t
         assert.equal((await retry()).status, 409);
         await lock.query('ROLLBACK');
         const failed = await retry();
-        assert.deepEqual(await failed.json(), { id: created.id, status: 'pending' });
+        assert.deepEqual(await failed.json(), { id: created.id, status: 'pending', score: null });
         const failedRow = await projectRow(created.id);
         assert.equal(failedRow.evaluation_auto_attempts, 0);
         assert.ok(failedRow.evaluation_retry_at.getTime() > Date.now() + 50_000);
         scoringResponse = { status: 200, body: { score: 70 } };
         const response = await retry();
         assert.equal(response.status, 200);
-        assert.deepEqual(await response.json(), { id: created.id, status: 'accepted' });
+        assert.deepEqual(await response.json(), { id: created.id, status: 'accepted', score: 70 });
         assert.equal('id' in scoringRequests.at(-1).body, false);
         assert.equal('status' in scoringRequests.at(-1).body, false);
         const row = await projectRow(created.id);
@@ -762,7 +824,7 @@ test('API : base PostgreSQL et service IA simulé', { timeout: 60000 }, async (t
         const response = await fetch(`${apiUrl}/api/projects/${created.id}/retry`, {
           method: 'POST', headers: { authorization: `Bearer ${created.accessToken}` },
         });
-        assert.equal((await response.json()).status, 'rejected');
+        assert.deepEqual(await response.json(), { id: created.id, status: 'rejected', score: 50 });
         assert.equal((await projectRow(created.id)).evaluation_auto_attempts, 2);
       } finally {
         await db.end();
@@ -797,7 +859,7 @@ test('API : base PostgreSQL et service IA simulé', { timeout: 60000 }, async (t
       assert.equal(ok.status, 200);
       const data = await ok.json();
       assert.equal(data.status, 'accepted');
-      assert.equal('score' in data, false);
+      assert.equal(data.score, 90);
       assert.equal('email' in data, false);
 
       assert.equal((await readProject(created.id)).status, 401);

@@ -1,8 +1,9 @@
 import type { ProjectValues } from './project.ts';
 
 export type ProjectStatus = 'accepted' | 'rejected' | 'pending';
+export type ProjectEvaluation = { status: ProjectStatus; score: number | null };
 export type ProjectAccess = { id: string; accessToken: string };
-export type CreatedProject = ProjectAccess & { status: ProjectStatus };
+export type CreatedProject = ProjectAccess & ProjectEvaluation;
 
 const STORAGE_KEY = 'givbot.project';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -19,6 +20,19 @@ export class ProjectApiError extends Error {
 
 function isStatus(value: unknown): value is ProjectStatus {
   return value === 'accepted' || value === 'rejected' || value === 'pending';
+}
+
+function isScore(value: unknown): value is number | null {
+  return value === null ||
+    (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100);
+}
+
+function projectEvaluation(data: unknown, id: string): ProjectEvaluation | null {
+  if (!data || typeof data !== 'object' ||
+      !('id' in data) || data.id !== id ||
+      !('status' in data) || !isStatus(data.status)) return null;
+  const score = 'score' in data ? data.score : null;
+  return isScore(score) ? { status: data.status, score } : null;
 }
 
 function isAccess(value: unknown): value is ProjectAccess {
@@ -76,13 +90,14 @@ export async function createProject(values: ProjectValues): Promise<CreatedProje
   } catch {
     throw new ProjectApiError('La réponse du serveur est illisible. Le projet a peut-être été enregistré.', true);
   }
-  if (!isAccess(data) || !('status' in data) || !isStatus(data.status)) {
+  const evaluation = projectEvaluation(data, isAccess(data) ? data.id : '');
+  if (!isAccess(data) || !evaluation) {
     throw new ProjectApiError('La réponse du serveur est invalide. Le projet a peut-être été enregistré.', true);
   }
-  return { id: data.id, accessToken: data.accessToken, status: data.status };
+  return { id: data.id, accessToken: data.accessToken, ...evaluation };
 }
 
-export async function getProjectStatus(access: ProjectAccess, signal?: AbortSignal): Promise<ProjectStatus> {
+export async function getProjectStatus(access: ProjectAccess, signal?: AbortSignal): Promise<ProjectEvaluation> {
   const timeout = AbortSignal.timeout(15_000);
   const response = await fetch(`/api/projects/${encodeURIComponent(access.id)}`, {
     headers: { Authorization: `Bearer ${access.accessToken}` },
@@ -91,14 +106,14 @@ export async function getProjectStatus(access: ProjectAccess, signal?: AbortSign
   });
   if (!response.ok) throw new Error('Impossible de retrouver le statut du projet.');
   const data: unknown = await response.json();
-  if (!data || typeof data !== 'object' || !('id' in data) ||
-      data.id !== access.id || !('status' in data) || !isStatus(data.status)) {
+  const evaluation = projectEvaluation(data, access.id);
+  if (!evaluation) {
     throw new Error('Réponse de statut invalide.');
   }
-  return data.status;
+  return evaluation;
 }
 
-export async function retryProjectEvaluation(access: ProjectAccess): Promise<ProjectStatus> {
+export async function retryProjectEvaluation(access: ProjectAccess): Promise<ProjectEvaluation> {
   const response = await fetch(`/api/projects/${encodeURIComponent(access.id)}/retry`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${access.accessToken}` },
@@ -108,8 +123,8 @@ export async function retryProjectEvaluation(access: ProjectAccess): Promise<Pro
     throw new Error('Une évaluation est déjà en cours ou le projet a été évalué. Actualisez le statut.');
   if (!response.ok) throw new Error('Impossible de relancer l’évaluation. Actualisez le statut avant de réessayer.');
   const data: unknown = await response.json();
-  if (!data || typeof data !== 'object' || !('id' in data) ||
-      data.id !== access.id || !('status' in data) || !isStatus(data.status))
+  const evaluation = projectEvaluation(data, access.id);
+  if (!evaluation)
     throw new Error('Réponse de réévaluation invalide. Actualisez le statut.');
-  return data.status;
+  return evaluation;
 }

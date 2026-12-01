@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   initialProject,
+  projectQuestions,
   validateGeneral,
+  validateQuestion,
   validateStep,
 } from '../src/lib/project.ts';
 import { getBotSpeech } from '../src/lib/givbotSpeech.ts';
+import { globeDestinations, projectGlobePoint } from '../src/lib/projectGlobe.ts';
 
 const valid = {
   ...initialProject,
@@ -77,6 +80,29 @@ test('le formulaire distingue les choix reconnus par le scoring data', () => {
 test('validateStep choisit la validation de l’étape', () => {
   assert.deepEqual(validateStep('general', valid), {});
   assert.ok(validateStep('product', initialProject).productType);
+});
+
+test('chaque question ne valide que sa propre réponse', () => {
+  for (const question of projectQuestions) {
+    assert.deepEqual(validateQuestion(question, valid), {});
+  }
+  const first = projectQuestions[0]!;
+  assert.deepEqual(Object.keys(validateQuestion(first, initialProject)), ['fullName']);
+  const market = projectQuestions.find((question) => question.field === 'market')!;
+  assert.deepEqual(Object.keys(validateQuestion(market, initialProject)), ['market']);
+  const product = projectQuestions.find((question) => question.field === 'productType')!;
+  assert.deepEqual(Object.keys(validateQuestion(product, initialProject)), ['productType']);
+});
+
+test('le globe centre la région choisie et masque la face opposée', () => {
+  for (const zone of ['france', 'europe', 'north-america', 'asia']) {
+    const destination = globeDestinations[zone]!;
+    const point: [number, number] = [destination.longitude, destination.latitude];
+    assert.ok(Math.abs(projectGlobePoint(point, destination.longitude).x - 80) < 0.001);
+    assert.ok(projectGlobePoint(point, destination.longitude).depth > 0);
+    assert.ok(projectGlobePoint(point, destination.longitude + 180).depth < 0);
+  }
+  assert.equal(globeDestinations.other, undefined);
 });
 
 test('GivBot adapte son humeur et son message au parcours', () => {

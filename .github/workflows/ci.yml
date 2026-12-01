@@ -38,3 +38,39 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: docker compose config --quiet
+
+  migrate-production:
+    name: Migrations Supabase production
+    if: github.event_name == 'push' && github.ref == 'refs/heads/preprod'
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    concurrency:
+      group: supabase-production-migrations
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w api
+      - name: Appliquer les migrations avec le certificat Supabase
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$SUPABASE_CA_CERT" ]]; then
+            echo "Le secret SUPABASE_CA_CERT est requis." >&2
+            exit 1
+          fi
+          umask 077
+          cert_file="$(mktemp "${RUNNER_TEMP}/supabase-ca.XXXXXXXX")"
+          trap 'rm -f "$cert_file"' EXIT
+          printf '%s\n' "$SUPABASE_CA_CERT" > "$cert_file"
+          NODE_EXTRA_CA_CERTS="$cert_file" npm run migrate -w api
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL }}
+          SUPABASE_CA_CERT: ${{ secrets.SUPABASE_CA_CERT }}
+          MIGRATION_TARGET: production

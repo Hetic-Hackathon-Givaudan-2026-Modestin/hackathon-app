@@ -35,9 +35,10 @@ class MemoryStorage implements Storage {
 
 test('envoie le formulaire et convertit la réponse déjà client en booléen', async (t) => {
   const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
-    Response.json({ ...access, status: 'accepted' }, { status: 201 }));
+    Response.json({ ...access, status: 'accepted', score: 78 }, { status: 201 }));
   const result = await createProject(values);
   assert.equal(result.status, 'accepted');
+  assert.equal(result.score, 78);
   const [url, options] = fetchMock.mock.calls[0].arguments;
   assert.equal(url, '/api/projects');
   assert.equal(options?.method, 'POST');
@@ -52,8 +53,8 @@ test('envoie le formulaire et convertit la réponse déjà client en booléen', 
 
 test('relance le projet existant avec son jeton et signale les conflits', async (t) => {
   const mock = t.mock.method(globalThis, 'fetch', async () =>
-    Response.json({ id: access.id, status: 'accepted' }));
-  assert.equal(await retryProjectEvaluation(access), 'accepted');
+    Response.json({ id: access.id, status: 'accepted', score: 81 }));
+  assert.deepEqual(await retryProjectEvaluation(access), { status: 'accepted', score: 81 });
   const [url, options] = mock.mock.calls[0].arguments;
   assert.equal(url, `/api/projects/${access.id}/retry`);
   assert.equal(options?.method, 'POST');
@@ -66,10 +67,13 @@ test('relance le projet existant avec son jeton et signale les conflits', async 
 
 test('accepte les trois états et refuse les réponses malformées', async (t) => {
   const mock = t.mock.method(globalThis, 'fetch', async () =>
-    Response.json({ ...access, status: 'accepted' }, { status: 201 }));
+    Response.json({ ...access, status: 'accepted', score: null }, { status: 201 }));
   for (const status of ['accepted', 'rejected', 'pending']) {
-    mock.mock.mockImplementation(async () => Response.json({ ...access, status }, { status: 201 }));
-    assert.equal((await createProject({ ...values, workedWithGivaudan: 'no' })).status, status);
+    mock.mock.mockImplementation(async () =>
+      Response.json({ ...access, status, score: status === 'accepted' ? null : 42 }, { status: 201 }));
+    const result = await createProject({ ...values, workedWithGivaudan: 'no' });
+    assert.equal(result.status, status);
+    assert.equal(result.score, status === 'accepted' ? null : 42);
     const options = mock.mock.calls.at(-1)?.arguments[1];
     assert.equal(JSON.parse(String(options?.body)).workedWithGivaudan, false);
   }
@@ -99,14 +103,18 @@ test('conserve uniquement l’accès puis retrouve le statut avec le jeton', asy
   saveProjectAccess(storage, access);
   assert.deepEqual(readProjectAccess(storage), access);
   const mock = t.mock.method(globalThis, 'fetch', async () =>
-    Response.json({ id: access.id, status: 'pending', createdAt: '2026-01-01' }));
-  assert.equal(await getProjectStatus(access), 'pending');
+    Response.json({ id: access.id, status: 'pending', score: null, createdAt: '2026-01-01' }));
+  assert.deepEqual(await getProjectStatus(access), { status: 'pending', score: null });
   const [url, options] = mock.mock.calls[0].arguments;
   assert.equal(url, `/api/projects/${access.id}`);
   assert.deepEqual(options?.headers, { Authorization: `Bearer ${access.accessToken}` });
   mock.mock.mockImplementation(async () => new Response(null, { status: 401 }));
   await assert.rejects(getProjectStatus(access), /Impossible/);
-  mock.mock.mockImplementation(async () => Response.json({ id: access.id, status: 'invalid' }));
+  mock.mock.mockImplementation(async () =>
+    Response.json({ id: access.id, status: 'invalid', score: null }));
+  await assert.rejects(getProjectStatus(access), /invalide/);
+  mock.mock.mockImplementation(async () =>
+    Response.json({ id: access.id, status: 'accepted', score: 101 }));
   await assert.rejects(getProjectStatus(access), /invalide/);
   storage.setItem('givbot.project', '{"id":"invalid"}');
   assert.throws(() => readProjectAccess(storage), /invalide/);

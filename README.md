@@ -38,6 +38,80 @@ Les animations sont désactivées si le navigateur demande une réduction des
 mouvements. À l’acceptation d’un projet, un feu d’artifice bref accompagne la
 transition de couleur.
 
+### Import local du catalogue de démonstration
+
+Le fichier `aromes_laitiers_knowde.csv` est volontairement exclu de Git en
+attendant la confirmation des droits. Il contient des relevés manuels Knowde,
+pas des données officielles Givaudan. Ne pas publier ni diffuser ces données
+avant autorisation. L'import n'est pas lancé automatiquement par Compose.
+
+Après compilation et migration, depuis le Dev Container :
+
+```sh
+npm run build -w api
+npm run migrate -w api
+npm run import:catalogue -w api -- /workspace/aromes_laitiers_knowde.csv
+```
+
+Le CSV UTF-8 séparé par des points-virgules doit contenir les colonnes du fichier
+fourni. L'import valide tout le fichier puis ajoute ou met à jour les références
+en une transaction ; il ne supprime pas les références absentes. Une valeur
+inconnue reste inconnue et les mentions enregistrées ne sont pas des
+certifications. Le dosage est un pourcentage indicatif pour boisson lactée,
+à vérifier par le laboratoire. Bio et sans allergènes ne figurent pas dans le
+catalogue et doivent être confirmés. Cette étape ne crée pas encore de demande
+d'échantillons ni de recommandation et ne valide pas les droits ou la qualité.
+
+### Migrations Supabase en production
+
+Après une CI réussie, un push sur `preprod` exécute les migrations sur la
+**base de production**, malgré le nom de la branche. Les pull requests et les
+autres branches ne déploient rien. La CI teste toujours une base PostgreSQL
+éphémère distincte. Protégez `preprod` par pull request et contrôles obligatoires.
+
+Avant le premier déploiement :
+
+1. Créez et sauvegardez le projet Supabase de production. Vérifiez la
+   restauration des sauvegardes. Le déploiement ne copie aucune donnée locale
+   et n'importe pas le CSV. Le schéma doit être créé sur une base vide de
+   données applicatives : une base déjà utilisée nécessite un plan de migration.
+2. Dans l'éditeur SQL Supabase, avec un rôle administrateur, créez un schéma
+   privé et retirez les accès publics :
+
+   ```sql
+   CREATE SCHEMA hackathon_private;
+   REVOKE ALL ON SCHEMA hackathon_private FROM PUBLIC, anon, authenticated;
+   ```
+
+   Ne configurez pas ce schéma comme schéma exposé par l'API de données
+   Supabase. Utilisez de préférence un rôle de migration dédié, autorisé à se
+   connecter et à créer et modifier les objets de ce schéma. Ne donnez pas ce
+   rôle ni sa clé au navigateur. Revérifiez ces droits après toute modification
+   de la configuration Supabase.
+3. Créez l'environnement GitHub `production` et ses secrets
+   `SUPABASE_DATABASE_URL` et `SUPABASE_CA_CERT` dans les paramètres du dépôt.
+   Pour le second, copiez le contenu complet du certificat racine téléchargé
+   depuis les paramètres Database de Supabase. Utilisez pour le premier l'URL de
+   connexion PostgreSQL Supabase (connexion directe ou pooler de session), avec
+   `sslmode=verify-full` comme seul paramètre d'URL. Encodez les caractères
+   spéciaux du mot de passe dans l'URL. Ne collez jamais le secret dans le
+   dépôt, les journaux ou une conversation. Le workflow fournit le certificat à
+   Node.js via un fichier temporaire privé, supprimé après la migration ; le
+   certificat et le nom d'hôte restent vérifiés.
+4. Configurez les restrictions de branche et, si souhaité, les approbateurs de
+   l'environnement GitHub. Les approbations rendent alors le déploiement
+   conditionnel à une validation humaine. Vérifiez les règles effectivement
+   disponibles pour votre dépôt et protégez l'accès aux secrets.
+
+La migration force le `search_path` sur `hackathon_private,pg_catalog` et refuse
+de démarrer si TLS vérifié n'est pas demandé, si les rôles `anon` ou
+`authenticated` ont accès au schéma ou si le rôle de migration ne peut pas y
+créer des objets. Pour le futur déploiement de l'API, configurez le même
+`search_path` sur sa connexion et un rôle disposant des droits nécessaires ;
+le workflow ne déploie ni l'API ni le front. Les anciennes routes `/api/questions`
+nécessitent la table de démonstration `questions` issue de `db/init`, qui n'est
+pas créée par ces migrations.
+
 Le navigateur conserve localement l'identifiant et le jeton du dernier projet
 pour retrouver son statut après fermeture ou rechargement. Un nouvel envoi
 remplace cet accès ; effacer les données du navigateur le supprime également.

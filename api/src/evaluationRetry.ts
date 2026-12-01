@@ -47,7 +47,10 @@ async function evaluateLocked(
 
 export async function retryProject(
   db: pg.Pool, score: Scorer, id: string, tokenHash: string,
-): Promise<'pending' | 'accepted' | 'rejected' | 'unauthorized' | 'conflict'> {
+): Promise<
+  { status: 'pending' | 'accepted' | 'rejected'; score: number | null } |
+  'unauthorized' | 'conflict'
+> {
   const client = await db.connect();
   try {
     await client.query('BEGIN');
@@ -70,8 +73,12 @@ export async function retryProject(
       return rows[0] ? 'conflict' : 'unauthorized';
     }
     const status = await evaluateLocked(client, rows[0], score, false);
+    const { rows: resultRows } = await client.query<{ score: number | null }>(
+      'SELECT score FROM projects WHERE id = $1',
+      [id],
+    );
     await client.query('COMMIT');
-    return status;
+    return { status, score: resultRows[0]!.score };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;

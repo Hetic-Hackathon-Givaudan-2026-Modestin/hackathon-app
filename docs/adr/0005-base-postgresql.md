@@ -1,6 +1,6 @@
 # 0005 — PostgreSQL pour les données
 
-- **Statut :** En place
+- **Statut :** Remplacé par [l'ADR 0008](0008-postgresql-supabase-production.md)
 - **Date de rédaction :** 2026-11-08
 
 ## Contexte
