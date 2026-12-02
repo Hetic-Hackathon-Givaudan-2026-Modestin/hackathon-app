@@ -20,8 +20,6 @@ export type ProjectErrors = Partial<Record<keyof ProjectValues, string>>;
 export type ProjectStep =
   | 'general'
   | 'product'
-  | 'budget'
-  | 'volume'
   | 'salesZone'
   | 'stage'
   | 'launch'
@@ -35,8 +33,9 @@ export const initialProject: ProjectValues = {
   salesZone: '',
   market: '',
   productType: '',
-  budgetPerKg: '',
-  annualVolumeKg: '',
+  // Valeurs provisoires : budget et volume ne sont plus demandés.
+  budgetPerKg: '25',
+  annualVolumeKg: '500',
   positioning: '',
   workedWithGivaudan: '',
   projectStage: '',
@@ -46,8 +45,6 @@ export const initialProject: ProjectValues = {
 export const projectSteps: ProjectStep[] = [
   'general',
   'product',
-  'budget',
-  'volume',
   'salesZone',
   'stage',
   'launch',
@@ -57,29 +54,25 @@ export const projectSteps: ProjectStep[] = [
 export const projectStepLabels = [
   'Votre projet',
   'Produit',
-  'Budget',
-  'Volume annuel',
   'Zone de vente',
   'Avancement',
   'Lancement',
   'Positionnement',
 ];
 
-export const projectQuestions: { step: ProjectStep; field: keyof ProjectValues }[] = [
-  { step: 'general', field: 'fullName' },
-  { step: 'general', field: 'company' },
-  { step: 'general', field: 'role' },
-  { step: 'general', field: 'email' },
+export type ProjectQuestion = { step: ProjectStep; field: keyof ProjectValues; with?: (keyof ProjectValues)[] };
+
+export const projectQuestions: ProjectQuestion[] = [
+  { step: 'general', field: 'fullName', with: ['company'] },
+  { step: 'general', field: 'role', with: ['email'] },
   { step: 'general', field: 'workedWithGivaudan' },
-  { step: 'product', field: 'market' },
-  { step: 'product', field: 'productType' },
-  { step: 'budget', field: 'budgetPerKg' },
-  { step: 'volume', field: 'annualVolumeKg' },
+  { step: 'product', field: 'market', with: ['productType'] },
   { step: 'salesZone', field: 'salesZone' },
   { step: 'stage', field: 'projectStage' },
   { step: 'launch', field: 'launchTiming' },
   { step: 'positioning', field: 'positioning' },
 ];
+
 
 // Les listes d'options sont provisoires, à confirmer avec le produit.
 export const roleOptions: Option[] = [
@@ -135,17 +128,9 @@ export const workedWithOptions: Option[] = [
 ];
 
 const MAX_PRODUCT_TYPE_LENGTH = 200;
-const MAX_BUDGET_PER_KG = 1_000_000;
-const MAX_ANNUAL_VOLUME_KG = 1_000_000_000;
 
 function isOneOf(options: Option[], value: string) {
   return options.some((option) => option.value === value);
-}
-
-function numericValue(value: string) {
-  if (!value.trim()) return null;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
 export function validateGeneral(values: ProjectValues): ProjectErrors {
@@ -180,20 +165,6 @@ export function validateProjectStep(
           ? { productType: 'Précisez le type de produit (200 caractères maximum).' }
           : {}),
       };
-    case 'budget': {
-      if (!values.budgetPerKg.trim()) return {};
-      const budget = numericValue(values.budgetPerKg);
-      return budget === null || budget > MAX_BUDGET_PER_KG
-        ? { budgetPerKg: 'Indiquez un budget supérieur à 0 €/kg, ou laissez vide s’il n’est pas encore défini.' }
-        : {};
-    }
-    case 'volume': {
-      if (!values.annualVolumeKg.trim()) return {};
-      const volume = numericValue(values.annualVolumeKg);
-      return volume === null || volume > MAX_ANNUAL_VOLUME_KG
-        ? { annualVolumeKg: 'Indiquez un volume supérieur à 0 kg/an, ou laissez vide s’il n’est pas encore défini.' }
-        : {};
-    }
     case 'salesZone':
       return isOneOf(salesZoneOptions, values.salesZone)
         ? {}
@@ -217,7 +188,9 @@ export function validateStep(step: ProjectStep, values: ProjectValues): ProjectE
   return step === 'general' ? validateGeneral(values) : validateProjectStep(step, values);
 }
 
-export function validateQuestion(question: (typeof projectQuestions)[number], values: ProjectValues): ProjectErrors {
-  const error = validateStep(question.step, values)[question.field];
-  return error ? { [question.field]: error } : {};
+export function validateQuestion(question: ProjectQuestion, values: ProjectValues): ProjectErrors {
+  const all = projectSteps.reduce<ProjectErrors>(
+    (errors, step) => ({ ...errors, ...validateStep(step, values) }), {});
+  return [question.field, ...(question.with ?? [])].reduce<ProjectErrors>(
+    (errors, field) => (all[field] ? { ...errors, [field]: all[field] } : errors), {});
 }

@@ -51,6 +51,12 @@ transition de couleur.
 
 ### Import local du catalogue de démonstration
 
+Pour une démonstration sans données réelles, configurez l'API avec
+`CATALOGUE_PROVIDER=demo` et redémarrez-la. Le sélecteur affiche un arôme
+fictif par saveur, clairement identifié ; les contraintes ne sont ni vérifiées
+ni appliquées. Ce mode ne modifie pas la base et ne crée aucune référence réelle.
+Sans cette variable, l'API recherche exclusivement dans le catalogue en base.
+
 Le fichier `aromes_laitiers_knowde.csv` est volontairement exclu de Git en
 attendant la confirmation des droits. Il contient des relevés manuels Knowde,
 pas des données officielles Givaudan. Ne pas publier ni diffuser ces données
@@ -228,9 +234,13 @@ acceptés. Les routes d'inscription et de connexion restent accessibles.
 En démonstration uniquement, `DEMO_ACCEPT_PROJECTS=true` permet aussi d'accepter
 les projets sans score et désactive la réévaluation.
 
-Le mock est local et déterministe : il reconnaît quelques mots (pêche, fraise,
-citron, vanille, fraîcheur, adolescents, Bio, Halal et sans sucre). Il ne
-comprend pas les négations et ne remplace pas l'IA. Les curseurs et le brief
+Le mock est local et déterministe : il reconnaît plusieurs saveurs et variantes,
+des sensations, publics et contraintes, ainsi que certaines fautes de frappe
+près d'un nom de saveur. Il détecte des négations simples et demande une
+précision si plusieurs saveurs sont citées. Il ne comprend pas toutes les
+formulations, ne répond pas aux questions documentaires et ne remplace pas l'IA.
+Ces règles se trouvent dans `api/src/mockChat.ts` ; les suggestions affichées
+dans le studio sont dans `web/src/lib/sensory.ts`. Les curseurs et le brief
 simulés sont enregistrés pour le projet ; l'historique simulé est séparé du
 chat réel. Le studio propose des réponses flottantes adaptées aux informations
 déjà reconnues ; hors mode simulé, il affiche des suggestions générales.
@@ -259,10 +269,35 @@ ce domaine expéditeur. Sur Render, définissez ces variables dans le service AP
 La migration 011 doit être appliquée par la CI avant d'utiliser cette fonction
 sur Supabase ; ne la lancez pas automatiquement au démarrage.
 
+Pour une démonstration **locale** dans une vraie boîte Gmail, activez la
+validation en deux étapes du compte Google puis créez un mot de passe
+d'application dans ses paramètres de sécurité. Dans `api/.env` (jamais dans
+le dépôt ni dans le front), ajoutez :
+
+```dotenv
+NODE_ENV=development
+ORDER_EMAIL_PROVIDER=gmail
+GMAIL_USER=votre-adresse@gmail.com
+GMAIL_APP_PASSWORD=votre-mot-de-passe-d-application
+ORDER_EMAIL_FROM=Givaudan Studio <votre-adresse@gmail.com>
+ORDER_EMAIL_TEAM=votre-adresse@gmail.com
+```
+
+Le compte expéditeur doit correspondre à `GMAIL_USER` ou à un alias autorisé
+par Gmail. L'adresse du client saisie dans le questionnaire recevra également
+le récapitulatif : utilisez uniquement des adresses de test avec leur accord.
+Redémarrez l'API après modification. Gmail peut refuser l'envoi ou ne pas
+proposer les mots de passe d'application selon le type de compte et sa
+configuration. Ce mode utilise Nodemailer et SMTP chiffré, uniquement hors
+production (`NODE_ENV=development` est obligatoire) ; ne configurez pas ces variables sur Render. Pour revenir à Resend,
+retirez `ORDER_EMAIL_PROVIDER=gmail` et redémarrez l'API.
+
 Une seule simulation est enregistrée par projet. Les e-mails non confirmés
-peuvent être retentés depuis le studio pendant 23 heures, avec les mêmes
-clés de déduplication ; passé ce délai, une vérification manuelle est requise.
-Le statut « accepté » indique que Resend a accepté l'envoi, pas que le message
+peuvent être retentés depuis le studio pendant 23 heures ; passé ce délai, une
+vérification manuelle est requise. Resend utilise des clés de déduplication ;
+Gmail SMTP ne garantit pas cette déduplication : après une erreur incertaine,
+vérifiez les boîtes avant de réessayer pour éviter les doublons.
+Le statut « accepté » indique que le prestataire a accepté l'envoi, pas que le message
 a été distribué. Sans configuration d'e-mail, la validation est indisponible.
 Les tests utilisent une base isolée et un expéditeur simulé : aucun vrai e-mail
 n'est envoyé. Avant une ouverture publique, prévoir une protection anti-abus

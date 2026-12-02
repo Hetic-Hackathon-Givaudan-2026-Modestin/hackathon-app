@@ -212,8 +212,8 @@ export function ProjectChat({ access, onBack }: Props) {
         <Button type="button" variant="ghost" onClick={onBack} disabled={sending}>Retour au projet</Button>
       </header>
       <p className="studio__notice">{data?.mock
-        ? 'Démo simulée : réponses et réglages fictifs, sans appel au service IA. Choisissez une suggestion ou écrivez librement.'
-        : 'Prototype de démonstration : aperçu sensoriel fictif, données du catalogue à vérifier.'}</p>
+        ? 'Écrivez à GivBot ou choisissez vos saveurs dans la liste. Démo simulée : réponses et réglages fictifs, sans appel au service IA.'
+        : 'Écrivez à GivBot ou choisissez vos saveurs dans la liste. Prototype : aperçu sensoriel fictif, données du catalogue à vérifier.'}</p>
       {loading && <p role="status">Chargement de votre projet…</p>}
       {error && <p role="alert" className="studio__error">{error}</p>}
       {!data && !loading && <Button onClick={() => setVersion((value) => value + 1)}>Réessayer</Button>}

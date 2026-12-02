@@ -103,6 +103,19 @@ test('propose les 61 saveurs et recherche le catalogue avec les contraintes choi
   await assert.rejects(searchCatalogueAromas(
     access, ['Fraise'], [], new AbortController().signal,
   ), /réponse du catalogue est invalide/);
+  const demo = {
+    aromas: [{ ref: 'DEMO-1', nom: 'Arôme Fraise fictif', famille: 'Fraise', role: 'Simulation',
+      naturel: null, vegan: null, halal: null, casher: null, dosageBoissonLactee: null }],
+    total: 1, unverifiedConstraints: ['Vegan'], demo: true,
+  };
+  fetchMock.mock.mockImplementation(async () => Response.json(demo));
+  assert.deepEqual(await searchCatalogueAromas(
+    access, ['Fraise'], ['Vegan'], new AbortController().signal,
+  ), demo);
+  fetchMock.mock.mockImplementation(async () => Response.json({ ...demo, demo: false }));
+  await assert.rejects(searchCatalogueAromas(
+    access, ['Fraise'], ['Vegan'], new AbortController().signal,
+  ), /réponse du catalogue est invalide/);
 });
 
 test('vérifie et confirme la simulation avec le jeton du projet', async (t) => {

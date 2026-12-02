@@ -344,7 +344,7 @@ paths:
   /api/projects/{id}/aromas:
     get:
       summary: Recherche les arômes du catalogue pour les saveurs choisies
-      description: Bio et sans allergènes sont retournés comme critères non vérifiés et ne filtrent pas les résultats.
+      description: Bio et sans allergènes ne filtrent pas le catalogue réel. En mode démonstration, les références sont fictives et aucune contrainte n'est vérifiée ni appliquée.
       security:
         - projectToken: []
       parameters:
@@ -381,9 +381,10 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/CatalogueAroma' }
                   total: { type: integer, minimum: 0 }
+                  demo: { type: boolean, description: Présent et vrai pour les références fictives de démonstration }
                   unverifiedConstraints:
                     type: array
-                    items: { type: string, enum: [Bio, Sans allergènes] }
+                    items: { type: string, enum: [Naturel, Vegan, Halal, Casher, Bio, Sans allergènes] }
         '400': { description: Saveurs ou contraintes invalides }
         '401': { description: Jeton invalide }
         '403': { description: Projet non accepté }

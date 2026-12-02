@@ -79,7 +79,7 @@ export function ProjectOpening({ onComplete }: Props) {
             <button className="opening__continue" type="button" onClick={() => complete.current()}>
               Découvrir mon parcours <span aria-hidden="true">↗</span>
             </button>
-            <p className="opening__disclaimer">Démo simulée · Aucun résultat ne constitue une décision commerciale.</p>
+            <p className="opening__disclaimer">Démonstration · Résultats indicatifs à confirmer avec notre équipe.</p>
           </section>
         ) : (
           <div className="opening__words" aria-live="polite" aria-atomic="true">

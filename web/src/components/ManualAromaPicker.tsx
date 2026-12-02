@@ -138,7 +138,11 @@ export function ManualAromaPicker({ access, disabled, selection, onChange }: Pro
           ))}
         </div>
         <p className="studio__picker-hint">Les indicateurs du catalogue ne constituent pas des certifications.</p>
-        {selectedConstraints.some((constraint) => constraint === 'Bio' || constraint === 'Sans allergènes') && (
+        {result.demo && selectedConstraints.length > 0 ? (
+          <p className="studio__unverified-note">
+            En démonstration, aucune contrainte n’est vérifiée ni utilisée pour filtrer les résultats.
+          </p>
+        ) : selectedConstraints.some((constraint) => constraint === 'Bio' || constraint === 'Sans allergènes') && (
           <p className="studio__unverified-note">
             Bio et sans allergènes ne sont pas vérifiables avec les données actuelles ; ces demandes ne filtrent pas les résultats.
           </p>
@@ -158,6 +162,7 @@ export function ManualAromaPicker({ access, disabled, selection, onChange }: Pro
           <h3 id="picker-results-title"><span>03</span> Arômes proposés</h3>
           {result.total > 0 && <span className="studio__picker-count">{result.total}</span>}
         </div>
+        {result.demo && <p className="studio__unverified-note">Catalogue fictif de démonstration : ces arômes ne sont pas des références réelles.</p>}
         {!selectedFlavors.length
           ? <p className="studio__picker-hint">Choisissez une saveur pour consulter les références du catalogue.</p>
           : loading

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Router, type Request } from 'express';
 import type pg from 'pg';
+import nodemailer from 'nodemailer';
 import type { MockState } from './mockChat.js';
 
 type ManualSelection = {
@@ -61,6 +62,50 @@ export function createResendMailer(apiKey: string): Mailer {
   };
 }
 
+export function createGmailMailer(user: string, password: string): Mailer {
+  const transport = nodemailer.createTransport({
+    host: 'smtp.gmail.com',
+    port: 465,
+    secure: true,
+    auth: { user, pass: password },
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 15_000,
+  });
+  return async ({ key: _key, ...mail }) => {
+    const result = await transport.sendMail(mail);
+    if (result.accepted.length === 0 || result.rejected.length > 0) {
+      throw new Error('Le serveur SMTP n’a pas accepté le destinataire.');
+    }
+  };
+}
+
+export function createOrderMailConfig(env: NodeJS.ProcessEnv): {
+  sender: string; team: string; mailer: Mailer; styled?: boolean;
+} | null {
+  const { ORDER_EMAIL_PROVIDER, ORDER_EMAIL_FROM, ORDER_EMAIL_TEAM, RESEND_API_KEY } = env;
+  if (ORDER_EMAIL_PROVIDER && ORDER_EMAIL_PROVIDER !== 'resend' && ORDER_EMAIL_PROVIDER !== 'gmail') {
+    throw new Error('ORDER_EMAIL_PROVIDER doit être resend ou gmail.');
+  }
+  if (ORDER_EMAIL_PROVIDER === 'gmail') {
+    if (env.NODE_ENV !== 'development') {
+      throw new Error('Le mode Gmail est réservé à la démonstration locale (NODE_ENV=development).');
+    }
+    if (!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD || !ORDER_EMAIL_FROM || !ORDER_EMAIL_TEAM) {
+      throw new Error('Le mode Gmail exige GMAIL_USER, GMAIL_APP_PASSWORD, ORDER_EMAIL_FROM et ORDER_EMAIL_TEAM.');
+    }
+    return {
+      sender: ORDER_EMAIL_FROM,
+      team: ORDER_EMAIL_TEAM,
+      mailer: createGmailMailer(env.GMAIL_USER, env.GMAIL_APP_PASSWORD),
+      styled: true,
+    };
+  }
+  return RESEND_API_KEY && ORDER_EMAIL_FROM && ORDER_EMAIL_TEAM
+    ? { sender: ORDER_EMAIL_FROM, team: ORDER_EMAIL_TEAM, mailer: createResendMailer(RESEND_API_KEY) }
+    : null;
+}
+
 function credentials(req: Request) {
   const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.get('Authorization') ?? '');
   const id = req.params.id;
@@ -91,7 +136,7 @@ function isManualSelection(value: unknown): value is ManualSelection {
     value.note.length <= 1000;
 }
 
-export function orderMail(order: Order, projectId: string, recipient: 'customer' | 'team'): Mail {
+export function orderMail(order: Order, projectId: string, recipient: 'customer' | 'team', styled = false): Mail {
   const { snapshot } = order;
   const quantity = Number(order.quantity_kg);
   const price = snapshot.budgetPerKg === null ? 'Indisponible : budget non renseigné'
@@ -129,7 +174,43 @@ export function orderMail(order: Order, projectId: string, recipient: 'customer'
     ...snapshot.messages.map((message) => `${message.role === 'user' ? 'Client' : 'GivBot'} : ${message.content}`),
   ];
   const disclaimer = 'Simulation uniquement : aucune commande réelle, aucun paiement ni tarif garanti. L’estimation est approximative et des frais supplémentaires peuvent s’ajouter.';
-  const html = `<div style="background:#f8f2f1;padding:32px;font-family:Arial,sans-serif;color:#302129"><div style="max-width:640px;margin:auto;background:#fff;border-radius:16px;overflow:hidden"><div style="background:#8a1538;color:#fff;padding:28px"><p style="color:#e8c081">GIVAUDAN · DÉMONSTRATION</p><h1>Merci pour votre projet</h1><p>Votre commande simulée et votre brief</p></div><div style="padding:28px"><p style="background:#fff3dc;padding:16px;border-radius:8px">${escapeHtml(disclaimer)}</p>${lines.map((line) => `<p style="line-height:1.55;border-bottom:1px solid #eee;padding-bottom:8px;white-space:pre-wrap">${escapeHtml(line)}</p>`).join('')}</div></div></div>`;
+  const row = (label: string, value: string) =>
+    `<tr><td style="padding:11px 0;border-bottom:1px solid #eee2df;color:#806a6a;font-size:13px;vertical-align:top">${escapeHtml(label)}</td><td style="padding:11px 0 11px 16px;border-bottom:1px solid #eee2df;color:#34232b;font-size:14px;line-height:1.5;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(value)}</td></tr>`;
+  const summary = [
+    ['Référence', projectId],
+    ['Client', snapshot.fullName],
+    ['Entreprise', snapshot.company],
+    ['Rôle', snapshot.role],
+    ['E-mail', snapshot.email],
+    ['Déjà client', snapshot.workedWithGivaudan ? 'Oui' : 'Non'],
+    ['Score', snapshot.score === null ? 'Non défini' : `${snapshot.score}/100${snapshot.scoreSimulated ? ' (simulé)' : ''}`],
+  ];
+  const details = [
+    ...(state ? [
+      ['Saveur', state.saveur ?? 'Non définie'],
+      ['Sensation', state.emotion ?? 'Non définie'],
+      ['Public cible', state.cible ?? 'Non défini'],
+      ['Contraintes', state.contraintes.join(', ') || 'Non définies'],
+      ['Application', state.application ?? 'Non définie'],
+      ['pH', String(state.ph ?? 'Non défini')],
+      ['Référence', state.reference ?? 'Non définie'],
+      ['Réglages simulés', `Sucre ${state.sliders.sucre}, acidité ${state.sliders.acidite}, floral ${state.sliders.floral}`],
+    ] : []),
+    ...(snapshot.manualSelection ? [
+      ['Saveurs choisies', snapshot.manualSelection.flavors.join(', ') || 'Non définies'],
+      ['Contraintes demandées', snapshot.manualSelection.constraints.join(', ') || 'Non définies'],
+      ...(snapshot.manualSelection.constraints.some((constraint) => constraint === 'Bio' || constraint === 'Sans allergènes')
+        ? [['À vérifier', 'Bio et sans allergènes : critères non vérifiés dans le catalogue.']] : []),
+      ...(snapshot.manualSelection.note ? [['Précision du client', snapshot.manualSelection.note]] : []),
+    ] : []),
+  ];
+  const table = (entries: string[][]) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">${entries.map(([label, value]) => row(label!, value!)).join('')}</table>`;
+  const heading = (number: string, title: string) => `<p style="margin:30px 0 8px;color:#9b6b52;font-size:11px;font-weight:bold;letter-spacing:2px;text-transform:uppercase">${number} &nbsp; ${title}</p>`;
+  const conversation = snapshot.messages.length
+    ? snapshot.messages.map((message) => `<div style="margin:10px 0;padding:14px 16px;background:${message.role === 'user' ? '#f5ebe7' : '#f8f5f2'};border-left:3px solid ${message.role === 'user' ? '#ba8b64' : '#8a1538'}"><p style="margin:0 0 6px;color:#8a1538;font-size:11px;font-weight:bold;letter-spacing:1px;text-transform:uppercase">${message.role === 'user' ? 'Vous' : 'GivBot'}</p><p style="margin:0;color:#45353b;font-size:14px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(message.content)}</p></div>`).join('')
+    : '<p style="color:#806a6a;font-size:14px">Aucun échange enregistré.</p>';
+  const html = styled ? `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Votre projet Givaudan</title></head><body style="margin:0;padding:0;background:#f3ece8;font-family:Arial,sans-serif;color:#34232b"><div style="display:none;font-size:1px;color:#f3ece8;max-height:0;overflow:hidden">Votre projet prend son envol. Retrouvez le récapitulatif de votre simulation.</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background:#f3ece8"><tr><td align="center" style="padding:24px 12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;border-collapse:collapse;background:#fffaf7"><tr><td style="padding:36px 32px;background:#74132f;color:#fff7ee"><p style="margin:0 0 30px;color:#edc58e;font-size:11px;font-weight:bold;letter-spacing:3px">GIVAUDAN &nbsp; ✦ &nbsp; FLAVOUR STUDIO</p><p style="margin:0 0 12px;color:#edc58e;font-size:11px;letter-spacing:2px;text-transform:uppercase">Une idée. Une création.</p><h1 style="margin:0;font-family:Georgia,serif;font-size:34px;font-weight:normal;line-height:1.12">Votre projet<br>prend son envol.</h1><p style="margin:18px 0 0;color:#f1d8cc;font-size:14px;line-height:1.6">Merci ${escapeHtml(snapshot.fullName)}, voici le récapitulatif de votre simulation.</p></td></tr><tr><td style="padding:28px 32px"><div style="padding:16px 18px;background:#f7ecdb;border-left:3px solid #c69a62;color:#644b3d;font-size:13px;line-height:1.6">${escapeHtml(disclaimer)}</div>${heading('01', 'Votre simulation')}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:10px 0;background:#f4e8e5"><tr><td style="padding:18px"><p style="margin:0 0 5px;color:#8a1538;font-size:11px;font-weight:bold;letter-spacing:1px;text-transform:uppercase">Quantité simulée</p><p style="margin:0;color:#34232b;font-family:Georgia,serif;font-size:24px">${escapeHtml(String(quantity))} kg</p></td><td style="padding:18px"><p style="margin:0 0 5px;color:#8a1538;font-size:11px;font-weight:bold;letter-spacing:1px;text-transform:uppercase">Estimation indicative</p><p style="margin:0;color:#34232b;font-size:14px;line-height:1.4">${escapeHtml(price)}</p></td></tr></table>${heading('02', 'Votre projet')}${table(summary)}<p style="margin:18px 0 0;color:#806a6a;font-size:11px;font-weight:bold;letter-spacing:1px;text-transform:uppercase">Votre brief</p><p style="color:#45353b;font-size:14px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(snapshot.description)}</p>${details.length ? `${heading('03', 'Votre univers')}${table(details)}` : ''}${heading(details.length ? '04' : '03', 'Votre conversation')}${conversation}</td></tr><tr><td style="padding:24px 32px;background:#f2e7e2;color:#846b67;font-size:11px;line-height:1.6"><strong style="color:#8a1538;letter-spacing:1px">GIVAUDAN · FLAVOUR STUDIO</strong><br>Une expérience de démonstration · Aucune commande commerciale</td></tr></table></td></tr></table></body></html>`
+    : `<div style="background:#f8f2f1;padding:32px;font-family:Arial,sans-serif;color:#302129"><div style="max-width:640px;margin:auto;background:#fff;border-radius:16px;overflow:hidden"><div style="background:#8a1538;color:#fff;padding:28px"><p style="color:#e8c081">GIVAUDAN · DÉMONSTRATION</p><h1>Merci pour votre projet</h1><p>Votre commande simulée et votre brief</p></div><div style="padding:28px"><p style="background:#fff3dc;padding:16px;border-radius:8px">${escapeHtml(disclaimer)}</p>${lines.map((line) => `<p style="line-height:1.55;border-bottom:1px solid #eee;padding-bottom:8px;white-space:pre-wrap">${escapeHtml(line)}</p>`).join('')}</div></div></div>`;
   return {
     from: order.sender,
     to: recipient === 'customer' ? snapshot.email : order.team_recipient,
@@ -141,7 +222,7 @@ export function orderMail(order: Order, projectId: string, recipient: 'customer'
 }
 
 export function ordersRouter(
-  db: pg.Pool, config: { sender: string; team: string; mailer: Mailer } | null, mockMode: boolean,
+  db: pg.Pool, config: { sender: string; team: string; mailer: Mailer; styled?: boolean } | null, mockMode: boolean,
 ): Router {
   const router = Router();
   const attempts = new Map<string, { count: number; expires: number }>();
@@ -236,7 +317,7 @@ export function ordersRouter(
         await client.query(
           `UPDATE simulated_orders SET ${recipient}_attempted_at = COALESCE(${recipient}_attempted_at, now()) WHERE project_id = $1`, [auth.id]);
         try {
-          await config.mailer(orderMail(order, auth.id, recipient));
+          await config.mailer(orderMail(order, auth.id, recipient, config.styled));
         } catch (error) {
           console.error('Échec de transmission au service e-mail', error instanceof Error ? error.message : 'erreur inconnue');
           continue;

@@ -6,7 +6,32 @@ import http from 'node:http';
 import { test } from 'node:test';
 import express from 'express';
 import pg from 'pg';
-import { ordersRouter } from '../dist/orders.js';
+import { orderMail, ordersRouter } from '../dist/orders.js';
+
+test('le récapitulatif HTML conserve les données et échappe le contenu du client', () => {
+  const mail = orderMail({
+    quantity_kg: '2',
+    sender: 'demo@example.com',
+    team_recipient: 'team@example.com',
+    snapshot: {
+      fullName: '<Camille>', company: 'Exemple', role: 'marketing', email: 'client@example.com',
+      description: 'Un projet <test>', budgetPerKg: 5, workedWithGivaudan: false,
+      score: null, scoreSimulated: false, state: null,
+      manualSelection: { flavors: ['Fraise'], constraints: ['Bio'], note: 'Une note <douce>' },
+      messages: [{ role: 'user', content: '<script>test</script>' }],
+    },
+  }, 'reference-test', 'customer', true);
+  assert.equal(mail.to, 'client@example.com');
+  assert.match(mail.html, /Votre projet<br>prend son envol/);
+  assert.match(mail.html, /&lt;Camille&gt;/);
+  assert.match(mail.html, /Un projet &lt;test&gt;/);
+  assert.match(mail.html, /Une note &lt;douce&gt;/);
+  assert.match(mail.html, /&lt;script&gt;test&lt;\/script&gt;/);
+  assert.doesNotMatch(mail.html, /<script>/);
+  assert.match(mail.html, /Bio et sans allergènes : critères non vérifiés/);
+  assert.match(mail.text, /Simulation uniquement/);
+  assert.match(mail.text, /Conversation/);
+});
 
 test('la commande simulée conserve son récapitulatif et ne retente que les envois non confirmés', async () => {
   assert.ok(process.env.DATABASE_URL, 'DATABASE_URL est requis pour les tests');

@@ -58,12 +58,8 @@ test('les valeurs hors liste et les emails invalides sont refusés', () => {
   ]);
 });
 
-test('valide une question à la fois et accepte budget ou volume inconnus', () => {
+test('valide les étapes du projet', () => {
   assert.deepEqual(validateStep('product', valid), {});
-  assert.deepEqual(validateStep('budget', { ...valid, budgetPerKg: '' }), {});
-  assert.deepEqual(validateStep('volume', { ...valid, annualVolumeKg: '' }), {});
-  assert.ok(validateStep('budget', { ...valid, budgetPerKg: '-5' }).budgetPerKg);
-  assert.ok(validateStep('volume', { ...valid, annualVolumeKg: '0' }).annualVolumeKg);
   assert.ok(validateStep('stage', { ...valid, projectStage: '' }).projectStage);
   assert.ok(validateStep('positioning', { ...valid, positioning: '' }).positioning);
 });
@@ -82,16 +78,21 @@ test('validateStep choisit la validation de l’étape', () => {
   assert.ok(validateStep('product', initialProject).productType);
 });
 
-test('chaque question ne valide que sa propre réponse', () => {
+test('chaque écran valide tous ses champs et pas ceux des autres écrans', () => {
   for (const question of projectQuestions) {
     assert.deepEqual(validateQuestion(question, valid), {});
   }
   const first = projectQuestions[0]!;
-  assert.deepEqual(Object.keys(validateQuestion(first, initialProject)), ['fullName']);
+  assert.deepEqual(Object.keys(validateQuestion(first, initialProject)), ['fullName', 'company']);
+  assert.deepEqual(Object.keys(validateQuestion(first, { ...initialProject, fullName: 'Camille' })), ['company']);
+  const role = projectQuestions.find((question) => question.field === 'role')!;
+  assert.deepEqual(Object.keys(validateQuestion(role, initialProject)), ['role', 'email']);
   const market = projectQuestions.find((question) => question.field === 'market')!;
-  assert.deepEqual(Object.keys(validateQuestion(market, initialProject)), ['market']);
-  const product = projectQuestions.find((question) => question.field === 'productType')!;
-  assert.deepEqual(Object.keys(validateQuestion(product, initialProject)), ['productType']);
+  assert.deepEqual(Object.keys(validateQuestion(market, initialProject)), ['market', 'productType']);
+  const zone = projectQuestions.find((question) => question.field === 'salesZone')!;
+  assert.deepEqual(Object.keys(validateQuestion(zone, initialProject)), ['salesZone']);
+  assert.equal(projectQuestions.some((question) =>
+    question.field === 'budgetPerKg' || question.field === 'annualVolumeKg'), false);
 });
 
 test('le globe centre la région choisie et masque la face opposée', () => {

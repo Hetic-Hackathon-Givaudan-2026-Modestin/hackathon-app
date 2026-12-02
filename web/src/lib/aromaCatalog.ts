@@ -37,6 +37,7 @@ export type CatalogueSearchResult = {
   aromas: CatalogueAroma[];
   total: number;
   unverifiedConstraints: AromaConstraint[];
+  demo?: boolean;
 };
 
 function isCatalogueResult(value: unknown): value is CatalogueSearchResult {
@@ -44,16 +45,21 @@ function isCatalogueResult(value: unknown): value is CatalogueSearchResult {
       !Array.isArray(value.aromas) || !('total' in value) ||
       typeof value.total !== 'number' || !Number.isInteger(value.total) || value.total < 0 ||
       !('unverifiedConstraints' in value) || !Array.isArray(value.unverifiedConstraints) ||
+      ('demo' in value && typeof value.demo !== 'boolean') ||
       !value.unverifiedConstraints.every((constraint) =>
-        constraint === 'Bio' || constraint === 'Sans allergènes')) return false;
+        'demo' in value && value.demo === true
+          ? aromaConstraints.some((option) => option === constraint)
+          : constraint === 'Bio' || constraint === 'Sans allergènes')) return false;
   return value.aromas.every((aroma: unknown) =>
     !!aroma && typeof aroma === 'object' &&
     'ref' in aroma && typeof aroma.ref === 'string' &&
     'nom' in aroma && typeof aroma.nom === 'string' &&
     'famille' in aroma && typeof aroma.famille === 'string' &&
     'role' in aroma && typeof aroma.role === 'string' &&
-    ['naturel', 'vegan', 'halal', 'casher'].every((key) =>
-      key in aroma && (typeof aroma[key] === 'boolean' || aroma[key] === null)) &&
+    'naturel' in aroma && (typeof aroma.naturel === 'boolean' || aroma.naturel === null) &&
+    'vegan' in aroma && (typeof aroma.vegan === 'boolean' || aroma.vegan === null) &&
+    'halal' in aroma && (typeof aroma.halal === 'boolean' || aroma.halal === null) &&
+    'casher' in aroma && (typeof aroma.casher === 'boolean' || aroma.casher === null) &&
     'dosageBoissonLactee' in aroma &&
     (typeof aroma.dosageBoissonLactee === 'number' || aroma.dosageBoissonLactee === null));
 }

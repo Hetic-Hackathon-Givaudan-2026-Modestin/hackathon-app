@@ -45,7 +45,7 @@ function queryValues(value: unknown): string[] | null {
   return null;
 }
 
-export function chatRouter(db: pg.Pool, ask: ChatService, mockMode = false): Router {
+export function chatRouter(db: pg.Pool, ask: ChatService, mockMode = false, demoCatalogue = false): Router {
   const router = Router();
   router.use(['/projects/:id/chat', '/projects/:id/aromas'], (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -83,6 +83,22 @@ export function chatRouter(db: pg.Pool, ask: ChatService, mockMode = false): Rou
     }
     if (project.rows[0].status !== 'accepted') {
       res.status(403).json({ error: 'Le catalogue est réservé aux projets acceptés.' });
+      return;
+    }
+
+    if (demoCatalogue) {
+      const aromas = [...new Set(flavors.map((flavor) => flavor.trim()))].map((flavor, index) => ({
+        ref: `DEMO-${index + 1}`,
+        nom: `Arôme ${flavor} fictif`,
+        famille: flavor,
+        role: 'Simulation',
+        naturel: null,
+        vegan: null,
+        halal: null,
+        casher: null,
+        dosageBoissonLactee: null,
+      }));
+      res.json({ aromas, total: aromas.length, unverifiedConstraints: constraints, demo: true });
       return;
     }
 

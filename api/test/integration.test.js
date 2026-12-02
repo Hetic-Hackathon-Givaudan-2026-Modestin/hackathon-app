@@ -11,11 +11,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import pg from 'pg';
 import express from 'express';
+import nodemailer from 'nodemailer';
 import { projectsRouter } from '../dist/projects.js';
 import { createClaudeScorer, createScorer, mockScorer } from '../dist/scoring.js';
 import { retryNextProject, startEvaluationRetries } from '../dist/evaluationRetry.js';
 import { chatRouter } from '../dist/chat.js';
-import { createResendMailer } from '../dist/orders.js';
+import { initialMockState, mockChat } from '../dist/mockChat.js';
+import { createGmailMailer, createOrderMailConfig, createResendMailer } from '../dist/orders.js';
 import { importCatalogue, parseCatalogue } from '../dist/importCatalogue.js';
 import { assertProductionSchema, validateProductionDatabaseUrl } from '../dist/productionMigration.js';
 import { createDatabasePool } from '../dist/database.js';
@@ -24,6 +26,31 @@ const execFileAsync = promisify(execFile);
 
 const catalogueHeader = 'ref;nom;famille;role;naturel;vegan;halal;casher;dosage_boisson_lactee;notes;profil_knowde';
 const catalogueRow = 'TEST-1;"Arôme; fictif";Fraise;Arôme;True;False;True;True;0.1 %;;profil fictif';
+
+test('chat simulé : reconnaît les variantes, les répétitions et demande une précision si nécessaire', () => {
+  const state = initialMockState('boisson');
+  const chat = (message, current = state) => mockChat({
+    session_id: 'test', client: { name: '', company: '', sector: '', role: '' },
+    message, trigger: 'chat', state: current,
+  });
+  assert.deepEqual(chat('Une boisson à la mangue, rafraîchissante, biologique et pour les enfants').patch, {
+    saveur: 'mangue', emotion: 'fraîcheur', cible: 'enfants', contraintes: ['Bio'],
+  });
+  assert.equal(chat('Je veux un arôme citron vert').patch.saveur, 'citron vert');
+  assert.equal(chat('une saveur fraies').patch.saveur, 'fraise');
+  assert.deepEqual(chat('quelque chose de frais').patch, { emotion: 'fraîcheur' });
+  assert.deepEqual(chat('pas de fraise ni de vanille, sans sucre').patch, { contraintes: ['Sans sucre'] });
+  assert.deepEqual(chat('pas de saveur fraise, plutôt mangue').patch, { saveur: 'mangue' });
+  const multiple = chat('fraise et citron');
+  assert.equal(multiple.patch.saveur, undefined);
+  assert.match(multiple.next_question, /saveur principale/);
+  const repeat = chat('mangue', { ...state, saveur: 'mangue' });
+  assert.deepEqual(repeat.patch, {});
+  assert.match(repeat.reply, /déjà/);
+  assert.deepEqual(chat('Quel est le prix ?').patch, {});
+  assert.deepEqual(chat('Est-ce que la vanille est bio ?').patch, {});
+  assert.match(chat('Est-ce que la vanille est bio ?').reply, /démonstration/);
+});
 
 test('le service e-mail utilise HTTPS et la clé de déduplication, et signale les refus', async (t) => {
   const send = t.mock.method(globalThis, 'fetch', async () => Response.json({ id: 'mail-id' }));
@@ -37,6 +64,72 @@ test('le service e-mail utilise HTTPS et la clé de déduplication, et signale l
   assert.equal(JSON.parse(options.body).to, mail.to);
   send.mock.mockImplementation(async () => new Response(null, { status: 503 }));
   await assert.rejects(mailer(mail), /HTTP 503/);
+});
+
+test('Gmail est explicite, réservé au local et exige une configuration complète', () => {
+  const gmail = {
+    NODE_ENV: 'development', ORDER_EMAIL_PROVIDER: 'gmail', GMAIL_USER: 'demo@example.com', GMAIL_APP_PASSWORD: 'test-password',
+    ORDER_EMAIL_FROM: 'Demo <demo@example.com>', ORDER_EMAIL_TEAM: 'team@example.com',
+  };
+  assert.throws(() => createOrderMailConfig({ ...gmail, NODE_ENV: 'production' }), /réservé/);
+  assert.throws(() => createOrderMailConfig({ ...gmail, GMAIL_APP_PASSWORD: '' }), /exige/);
+  assert.throws(() => createOrderMailConfig({ ORDER_EMAIL_PROVIDER: 'inconnu' }), /resend ou gmail/);
+  assert.equal(createOrderMailConfig({}), null);
+  assert.equal(createOrderMailConfig(gmail).sender, gmail.ORDER_EMAIL_FROM);
+});
+
+test('Nodemailer transmet le mail et signale un refus SMTP', async (t) => {
+  const createTransport = nodemailer.createTransport.bind(nodemailer);
+  const messages = [];
+  const server = net.createServer((socket) => {
+    socket.setEncoding('utf8');
+    socket.write('220 localhost test\r\n');
+    let buffer = '';
+    let data = false;
+    let content = '';
+    socket.on('data', (chunk) => {
+      buffer += chunk;
+      let end;
+      while ((end = buffer.indexOf('\r\n')) !== -1) {
+        const line = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        if (data) {
+          if (line === '.') {
+            messages.push(content);
+            content = '';
+            data = false;
+            socket.write('250 Message accepted\r\n');
+          } else content += `${line}\n`;
+        } else if (line.startsWith('EHLO ')) socket.write('250 localhost\r\n');
+        else if (line.startsWith('MAIL FROM:') || line.startsWith('RCPT TO:')) socket.write('250 OK\r\n');
+        else if (line === 'DATA') { data = true; socket.write('354 Continue\r\n'); }
+        else if (line === 'QUIT') socket.end('221 Bye\r\n');
+        else socket.write('500 Unexpected command\r\n');
+      }
+    });
+  });
+  const port = await listen(server);
+  const create = t.mock.method(nodemailer, 'createTransport', (options) =>
+    createTransport({ ...options, host: '127.0.0.1', port, secure: false, auth: undefined, ignoreTLS: true }));
+  try {
+    const mailer = createGmailMailer('demo@example.com', 'test-password');
+    await mailer({
+      from: 'demo@example.com', to: 'client@example.com', subject: 'Demo',
+      text: 'Récapitulatif', html: '<p>Bonjour</p>', key: 'test/customer',
+    });
+    assert.equal(create.mock.calls[0].arguments[0].host, 'smtp.gmail.com');
+    assert.equal(create.mock.calls[0].arguments[0].port, 465);
+    assert.equal(create.mock.calls[0].arguments[0].secure, true);
+    assert.equal(messages.length, 1);
+    assert.match(messages[0], /<p>Bonjour<\/p>/);
+    create.mock.mockImplementation(() => ({ sendMail: async () => ({ accepted: [], rejected: ['client@example.com'] }) }));
+    await assert.rejects(createGmailMailer('demo@example.com', 'test-password')({
+      from: 'demo@example.com', to: 'client@example.com', subject: 'Demo',
+      text: 'Test', html: '<p>Test</p>', key: 'test/customer',
+    }), /pas accepté/);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test('le catalogue d’arômes est protégé et applique uniquement les contraintes vérifiées', async () => {
@@ -87,6 +180,39 @@ test('le catalogue d’arômes est protégé et applique uniquement les contrain
     assert.match(catalogueQuery.sql, /vegan IS TRUE/);
     assert.match(catalogueQuery.sql, /LIMIT 12/);
     assert.equal(catalogueQuery.values.includes('Bio'), false);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('le catalogue fictif est réservé aux projets acceptés et ne vérifie aucune contrainte', async () => {
+  const projectId = '550e8400-e29b-41d4-a716-446655440000';
+  const token = 'a'.repeat(43);
+  let status = 'accepted';
+  const db = {
+    query: async (sql) => {
+      assert.match(sql, /SELECT status FROM projects/);
+      return { rows: [{ status }] };
+    },
+  };
+  const app = express();
+  app.use('/api', chatRouter(db, async () => { throw new Error('appel inattendu'); }, false, true));
+  const server = http.createServer(app);
+  const port = await listen(server);
+  const request = () => fetch(`http://127.0.0.1:${port}/api/projects/${projectId}/aromas?flavor=Fraise&flavor=Citron&constraint=Vegan`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  try {
+    const response = await request();
+    const result = await response.json();
+    assert.equal(result.demo, true);
+    assert.equal(result.total, 2);
+    assert.deepEqual(result.unverifiedConstraints, ['Vegan']);
+    assert.deepEqual(result.aromas.map((aroma) => aroma.famille), ['Fraise', 'Citron']);
+    assert.ok(result.aromas.every((aroma) => aroma.vegan === null && aroma.nom.includes('fictif')));
+    status = 'rejected';
+    assert.equal((await request()).status, 403);
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));

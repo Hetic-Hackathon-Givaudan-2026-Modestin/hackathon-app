@@ -38,9 +38,9 @@ import {
 const knowdeUrl = 'https://www.knowde.com/search';
 
 const questionTitles: Record<keyof ProjectValues, string> = {
-  fullName: 'Comment pouvons-nous vous appeler ?',
+  fullName: 'Faisons connaissance',
   company: 'Pour quelle entreprise imaginez-vous ce projet ?',
-  role: 'Quel est votre rôle dans cette aventure ?',
+  role: 'Quel est votre rôle, et où vous joindre ?',
   email: 'Comment pouvons-nous vous contacter ?',
   workedWithGivaudan: 'Nous connaissons-nous déjà ?',
   market: 'Dans quel univers votre projet prend-il vie ?',
@@ -70,6 +70,7 @@ export function ProjectPage() {
   const submitting = useRef(false);
   const question = projectQuestions[stepIndex]!;
   const step = question.step;
+  const shows = (field: keyof ProjectValues) => question.field === field || question.with?.includes(field) === true;
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -239,7 +240,7 @@ export function ProjectPage() {
     flow === 'done' ? 'Merci pour votre projet'
       : flow === 'intro' ? 'Bienvenue chez Givaudan' : 'Définissons votre projet';
   const response = values[question.field];
-  const reaction = ['fullName', 'company', 'email', 'productType', 'budgetPerKg', 'annualVolumeKg']
+  const reaction = ['fullName', 'productType']
     .includes(question.field) ? String(Boolean(response)) : response;
 
   if (showChat && access) {
@@ -275,7 +276,7 @@ export function ProjectPage() {
               <h2 ref={heading} tabIndex={-1}>{questionTitles[question.field]}</h2>
               <p>Prenons le temps de dessiner votre projet, ensemble.</p>
             </div>
-            {question.field === 'fullName' && (
+            {shows('fullName') && (
               <TextField
                 id="fullName"
                 name="fullName"
@@ -287,7 +288,7 @@ export function ProjectPage() {
                 placeholder="Votre prénom et votre nom"
               />
             )}
-            {question.field === 'company' && (
+            {shows('company') && (
               <TextField
                 id="company"
                 name="company"
@@ -299,7 +300,7 @@ export function ProjectPage() {
                 placeholder="Le nom de votre entreprise"
               />
             )}
-            {question.field === 'role' && (
+            {shows('role') && (
               <RadioGroupField
                 name="role"
                 label="Votre rôle"
@@ -309,7 +310,7 @@ export function ProjectPage() {
                 error={errors.role}
               />
             )}
-            {question.field === 'email' && (
+            {shows('email') && (
               <TextField
                 id="email"
                 name="email"
@@ -332,7 +333,7 @@ export function ProjectPage() {
                 error={errors.workedWithGivaudan}
               />
             )}
-            {question.field === 'market' && (
+            {shows('market') && (
               <RadioGroupField
                 name="market"
                 label="Secteur du produit"
@@ -342,7 +343,7 @@ export function ProjectPage() {
                 error={errors.market}
               />
             )}
-            {question.field === 'productType' && (
+            {shows('productType') && (
               <TextField
                 id="productType"
                 name="productType"
@@ -353,42 +354,6 @@ export function ProjectPage() {
                 maxLength={200}
                 placeholder="Par exemple : une boisson pétillante"
               />
-            )}
-            {step === 'budget' && (
-              <>
-                <TextField
-                  id="budgetPerKg"
-                  name="budgetPerKg"
-                  label="Budget prévu par kg d’arôme"
-                  type="number"
-                  min="0.01"
-                  max="1000000"
-                  step="0.01"
-                  value={values.budgetPerKg}
-                  onChange={onChange}
-                  error={errors.budgetPerKg}
-                  trailing={<span>€/kg</span>}
-                />
-                <p className="project__muted">Laissez vide si le budget n’est pas encore défini.</p>
-              </>
-            )}
-            {step === 'volume' && (
-              <>
-                <TextField
-                  id="annualVolumeKg"
-                  name="annualVolumeKg"
-                  label="Volume d’arôme acheté en un an"
-                  type="number"
-                  min="0.01"
-                  max="1000000000"
-                  step="0.01"
-                  value={values.annualVolumeKg}
-                  onChange={onChange}
-                  error={errors.annualVolumeKg}
-                  trailing={<span>kg/an</span>}
-                />
-                <p className="project__muted">Il s’agit du volume d’arôme acheté, pas du volume de produit fabriqué. Laissez vide si vous ne le connaissez pas encore.</p>
-              </>
             )}
             {step === 'salesZone' && (
               <RadioGroupField

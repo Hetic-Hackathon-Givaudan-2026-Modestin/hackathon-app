@@ -7,7 +7,7 @@ import { createClaudeScorer, createScorer, mockScorer } from './scoring.js';
 import { chatRouter, createChatService } from './chat.js';
 import { startEvaluationRetries } from './evaluationRetry.js';
 import { createDatabasePool } from './database.js';
-import { createResendMailer, ordersRouter } from './orders.js';
+import { createOrderMailConfig, ordersRouter } from './orders.js';
 
 // En dev, la configuration vient de api/.env ; en production, de l'hébergeur
 try {
@@ -27,6 +27,7 @@ const {
   ANTHROPIC_MODEL,
   DEMO_ACCEPT_PROJECTS,
   CHAT_PROVIDER,
+  CATALOGUE_PROVIDER,
   ALLOW_SIMULATED_AI_IN_PRODUCTION,
   NODE_ENV,
 } = process.env;
@@ -93,6 +94,8 @@ if (SCORING_PROVIDER && !['claude', 'mock'].includes(SCORING_PROVIDER))
   throw new Error('SCORING_PROVIDER invalide : utilisez claude, mock ou laissez la variable vide.');
 if (CHAT_PROVIDER && CHAT_PROVIDER !== 'mock')
   throw new Error('CHAT_PROVIDER invalide : utilisez mock ou laissez la variable vide.');
+if (CATALOGUE_PROVIDER && CATALOGUE_PROVIDER !== 'demo')
+  throw new Error('CATALOGUE_PROVIDER invalide : utilisez demo ou laissez la variable vide.');
 if (NODE_ENV === 'production' && (SCORING_PROVIDER === 'mock' || CHAT_PROVIDER === 'mock') &&
     ALLOW_SIMULATED_AI_IN_PRODUCTION !== 'true')
   throw new Error('La simulation en production exige ALLOW_SIMULATED_AI_IN_PRODUCTION=true.');
@@ -105,11 +108,10 @@ if (SCORING_PROVIDER === 'mock') console.warn('MODE SIMULÉ : score fictif, sans
 if (!demoMode && SCORING_PROVIDER !== 'mock') startEvaluationRetries(db, scorer);
 app.use('/api', projectsRouter(db, scorer, demoMode, SCORING_PROVIDER === 'mock'));
 if (CHAT_PROVIDER === 'mock') console.warn('MODE DÉMO : chat simulé, sans appel au service IA.');
-app.use('/api', chatRouter(db, createChatService(SCORING_BASE_URL, SCORING_API_KEY), CHAT_PROVIDER === 'mock'));
-const { RESEND_API_KEY, ORDER_EMAIL_FROM, ORDER_EMAIL_TEAM } = process.env;
-const orderMailConfig = RESEND_API_KEY && ORDER_EMAIL_FROM && ORDER_EMAIL_TEAM
-  ? { sender: ORDER_EMAIL_FROM, team: ORDER_EMAIL_TEAM, mailer: createResendMailer(RESEND_API_KEY) }
-  : null;
+if (CATALOGUE_PROVIDER === 'demo') console.warn('MODE DÉMO : catalogue fictif, sans références réelles.');
+app.use('/api', chatRouter(db, createChatService(SCORING_BASE_URL, SCORING_API_KEY),
+  CHAT_PROVIDER === 'mock', CATALOGUE_PROVIDER === 'demo'));
+const orderMailConfig = createOrderMailConfig(process.env);
 app.use('/api', ordersRouter(db, orderMailConfig, CHAT_PROVIDER === 'mock'));
 
 app.get('/api/health', async (_req, res) => {
