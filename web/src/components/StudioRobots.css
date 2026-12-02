@@ -5,10 +5,10 @@
   min-height: 0;
   height: 100%;
   overflow: hidden;
-  border: 1px solid rgb(232 190 168 / 14%);
-  border-radius: var(--radius);
-  background: radial-gradient(ellipse at 50% 70%, #593442, transparent 65%),
-    linear-gradient(160deg, #211921, #100e11);
+  border: 0;
+  border-radius: 14px;
+  background: radial-gradient(ellipse at 50% 75%, #b0284f, transparent 70%),
+    linear-gradient(160deg, #8a1538, #5c0d25);
 }
 
 .studio-robots__scene {
