@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID, scryptSync } from 'node:crypto';
+import { createHash, randomUUID, scryptSync } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFile } from 'node:fs/promises';
@@ -37,6 +37,60 @@ test('le service e-mail utilise HTTPS et la clé de déduplication, et signale l
   assert.equal(JSON.parse(options.body).to, mail.to);
   send.mock.mockImplementation(async () => new Response(null, { status: 503 }));
   await assert.rejects(mailer(mail), /HTTP 503/);
+});
+
+test('le catalogue d’arômes est protégé et applique uniquement les contraintes vérifiées', async () => {
+  const projectId = '550e8400-e29b-41d4-a716-446655440000';
+  const accessToken = 'a'.repeat(43);
+  const tokenHash = createHash('sha256').update(accessToken).digest('hex');
+  let projectStatus = 'accepted';
+  let catalogueQuery;
+  const db = {
+    query: async (sql, values) => {
+      if (sql.includes('SELECT status FROM projects')) {
+        return { rows: projectStatus && values[1] === tokenHash ? [{ status: projectStatus }] : [] };
+      }
+      catalogueQuery = { sql, values };
+      return { rows: [{
+        ref: 'FRAISE-1', nom: 'Arôme fraise', famille: 'Fraise', role: 'Arôme',
+        naturel: true, vegan: true, halal: null, casher: null, dosageBoissonLactee: 0.1, total: 15,
+      }] };
+    },
+  };
+  const app = express();
+  app.use('/api', chatRouter(db, async () => { throw new Error('appel inattendu'); }));
+  const server = http.createServer(app);
+  const port = await listen(server);
+  const url = `http://127.0.0.1:${port}/api/projects/${projectId}/aromas`;
+  const request = (query, token = accessToken) => fetch(`${url}?${query}`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  try {
+    assert.equal((await request('flavor=Fraise', 'b'.repeat(43))).status, 401);
+    assert.equal((await fetch(`${url}?flavor=Fraise`)).status, 401);
+    assert.equal((await request('flavor=Fraise&flavor=Citron&flavor=Vanille&flavor=Menthe')).status, 400);
+    projectStatus = 'rejected';
+    assert.equal((await request('flavor=Fraise')).status, 403);
+    projectStatus = 'accepted';
+    const response = await request('flavor=Fraise&constraint=Vegan&constraint=Bio');
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), {
+      aromas: [{
+        ref: 'FRAISE-1', nom: 'Arôme fraise', famille: 'Fraise', role: 'Arôme',
+        naturel: true, vegan: true, halal: null, casher: null, dosageBoissonLactee: 0.1,
+      }],
+      total: 15,
+      unverifiedConstraints: ['Bio'],
+    });
+    assert.deepEqual(catalogueQuery.values.slice(0, 5), [['fraise'], false, true, false, false]);
+    assert.match(catalogueQuery.sql, /vegan IS TRUE/);
+    assert.match(catalogueQuery.sql, /LIMIT 12/);
+    assert.equal(catalogueQuery.values.includes('Bio'), false);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test('la connexion Supabase utilise le schéma privé et exige TLS et son certificat', async () => {

@@ -1,4 +1,5 @@
 import type { ProjectAccess } from './projectApi';
+import type { ManualSelection } from './aromaCatalog';
 
 export type OrderStatus = {
   exists: boolean;
@@ -8,14 +9,16 @@ export type OrderStatus = {
   retryAllowed: boolean;
 };
 
-async function request(access: ProjectAccess, quantityKg?: number, signal?: AbortSignal): Promise<OrderStatus> {
+async function request(
+  access: ProjectAccess, quantityKg?: number, signal?: AbortSignal, manualSelection?: ManualSelection,
+): Promise<OrderStatus> {
   const response = await fetch(`/api/projects/${encodeURIComponent(access.id)}/order`, {
     method: quantityKg === undefined ? 'GET' : 'POST',
     headers: {
       Authorization: `Bearer ${access.accessToken}`,
       ...(quantityKg === undefined ? {} : { 'Content-Type': 'application/json' }),
     },
-    ...(quantityKg === undefined ? {} : { body: JSON.stringify({ quantityKg, confirmed: true }) }),
+    ...(quantityKg === undefined ? {} : { body: JSON.stringify({ quantityKg, confirmed: true, ...(manualSelection ? { manualSelection } : {}) }) }),
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(40_000)]) : AbortSignal.timeout(40_000),
     cache: 'no-store',
   });
@@ -42,6 +45,6 @@ export function loadOrder(access: ProjectAccess, signal?: AbortSignal) {
   return request(access, undefined, signal);
 }
 
-export function submitOrder(access: ProjectAccess, quantityKg: number) {
-  return request(access, quantityKg);
+export function submitOrder(access: ProjectAccess, quantityKg: number, manualSelection?: ManualSelection) {
+  return request(access, quantityKg, undefined, manualSelection);
 }

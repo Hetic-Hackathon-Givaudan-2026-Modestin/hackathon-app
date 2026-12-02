@@ -39,11 +39,79 @@ function credentials(req: Request): { id: string; tokenHash: string } | null {
   return { id, tokenHash: createHash('sha256').update(match[1]).digest('hex') };
 }
 
+function queryValues(value: unknown): string[] | null {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value) && value.every((item) => typeof item === 'string')) return value;
+  return null;
+}
+
 export function chatRouter(db: pg.Pool, ask: ChatService, mockMode = false): Router {
   const router = Router();
-  router.use('/projects/:id/chat', (_req, res, next) => {
+  router.use(['/projects/:id/chat', '/projects/:id/aromas'], (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
+  });
+
+  router.get('/projects/:id/aromas', async (req, res) => {
+    const auth = credentials(req);
+    if (!auth) {
+      res.status(401).json({ error: 'Accès au projet refusé.' });
+      return;
+    }
+
+    const flavors = queryValues(req.query.flavor);
+    const constraints = req.query.constraint === undefined
+      ? [] : queryValues(req.query.constraint);
+    const verifiedConstraints = ['Naturel', 'Vegan', 'Halal', 'Casher'];
+    const unverifiedConstraints = ['Bio', 'Sans allergènes'];
+    if (!flavors || flavors.length < 1 || flavors.length > 3 ||
+        flavors.some((flavor) => !flavor.trim() || flavor.length > 80) ||
+        !constraints || constraints.length > 6 ||
+        constraints.some((constraint) =>
+          ![...verifiedConstraints, ...unverifiedConstraints].includes(constraint))) {
+      res.status(400).json({ error: 'Sélectionnez jusqu’à trois saveurs et des contraintes valides.' });
+      return;
+    }
+
+    const project = await db.query(
+      'SELECT status FROM projects WHERE id = $1 AND access_token_hash = $2',
+      [auth.id, auth.tokenHash],
+    );
+    if (!project.rows[0]) {
+      res.status(401).json({ error: 'Accès au projet refusé.' });
+      return;
+    }
+    if (project.rows[0].status !== 'accepted') {
+      res.status(403).json({ error: 'Le catalogue est réservé aux projets acceptés.' });
+      return;
+    }
+
+    const requested = new Set(constraints);
+    const { rows } = await db.query(
+      `SELECT ref, nom, famille, role, naturel, vegan, halal, casher,
+          dosage_boisson_lactee::float8 AS "dosageBoissonLactee",
+          count(*) OVER()::int AS total
+       FROM knowde_catalogue
+       WHERE lower(famille) = ANY($1::text[])
+         AND (NOT $2::boolean OR naturel IS TRUE)
+         AND (NOT $3::boolean OR vegan IS TRUE)
+         AND (NOT $4::boolean OR halal IS TRUE)
+         AND (NOT $5::boolean OR casher IS TRUE)
+       ORDER BY famille, nom, ref
+       LIMIT 12`,
+      [
+        flavors.map((flavor) => flavor.trim().toLocaleLowerCase('fr')),
+        requested.has('Naturel'),
+        requested.has('Vegan'),
+        requested.has('Halal'),
+        requested.has('Casher'),
+      ],
+    );
+    res.json({
+      aromas: rows.map(({ total: _total, ...aroma }) => aroma),
+      total: rows[0] ? Number(rows[0].total) : 0,
+      unverifiedConstraints: constraints.filter((constraint) => unverifiedConstraints.includes(constraint)),
+    });
   });
 
   router.get('/projects/:id/chat', async (req, res) => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ProjectLayout } from '../components/ProjectLayout';
 import { ProjectChat } from '../components/ProjectChat';
+import { ProjectOpening } from '../components/ProjectOpening';
 import { ProjectIllustration } from '../components/ProjectIllustration';
 import { Button } from '../components/ui/Button';
 import { RadioGroupField } from '../components/ui/RadioGroupField';
@@ -127,7 +128,7 @@ export function ProjectPage() {
   }
 
   useEffect(() => {
-    if (flow === 'form' && stepIndex > 0) heading.current?.focus();
+    if (flow === 'form') heading.current?.focus();
   }, [flow, stepIndex]);
 
   async function onSubmit(event: FormEvent) {
@@ -244,6 +245,7 @@ export function ProjectPage() {
   if (showChat && access) {
     return <ProjectChat access={access} onBack={() => setShowChat(false)} />;
   }
+  if (flow === 'intro') return <ProjectOpening onComplete={() => setFlow('form')} />;
 
   return (
     <ProjectLayout
@@ -258,40 +260,6 @@ export function ProjectPage() {
       illustration={flow === 'form' ? <ProjectIllustration field={question.field} values={values} /> : undefined}
       reactionKey={`${question.field}-${reaction}`}
     >
-      {flow === 'intro' && (
-        <section className="project__intro" aria-labelledby="intro-title">
-          <p className="project__intro-badge">Démo simulée · concept</p>
-          <h2 id="intro-title">Faisons connaissance</h2>
-          <p className="project__intro-copy">
-            Je vais prendre connaissance de vous et vous poser quelques questions
-            pour bien préparer votre projet et le jauger.
-          </p>
-          <ol className="project__intro-steps">
-            <li>
-              <strong>Quelques infos</strong>
-              <span>Vous, votre entreprise et votre idée de produit.</span>
-            </li>
-            <li>
-              <strong>Un premier regard</strong>
-              <span>Un très bon projet est approfondi avec moi, dans un chat.</span>
-            </li>
-            <li>
-              <strong>Un projet qui existe déjà ?</strong>
-              <span>
-                Si Givaudan a déjà travaillé dessus, je vous renvoie simplement vers le catalogue{' '}
-                <a href={knowdeUrl} target="_blank" rel="noopener noreferrer">Knowde</a>.
-              </span>
-            </li>
-          </ol>
-          <p className="project__muted">
-            Il s’agit d’une démonstration simulée : le score et les échanges sont fictifs
-            et ne remplacent aucune décision de Givaudan.
-          </p>
-          <div className="project__actions">
-            <Button type="button" onClick={() => setFlow('form')}>Commencer</Button>
-          </div>
-        </section>
-      )}
       {flow === 'form' && (
         <>
           <div className="project__progress">

@@ -5,10 +5,12 @@ import { StudioRobots, type RobotPhase } from './StudioRobots';
 import { Button } from './ui/Button';
 import { TextareaField } from './ui/TextareaField';
 import { TextField } from './ui/TextField';
+import { ManualAromaPicker } from './ManualAromaPicker';
 import type { ProjectAccess } from '../lib/projectApi';
 import { loadChat, sendChatMessage, type ChatData, type ChatMessage } from '../lib/chat';
 import { sendMockChat, type Sliders } from '../lib/mockChat';
 import { flavorPalette, getSuggestionGuide } from '../lib/sensory';
+import type { ManualSelection } from '../lib/aromaCatalog';
 import {
   launchTimingOptions,
   marketOptions,
@@ -20,6 +22,7 @@ import './ProjectChat.css';
 
 type Props = { access: ProjectAccess; onBack: () => void };
 type StudioView = 'chat' | 'canvas' | 'brief';
+type ChatMode = 'chat' | 'choose';
 
 const MIN_TALK_MS = 700;
 const WORKING_AFTER_MS = 350;
@@ -59,6 +62,10 @@ export function ProjectChat({ access, onBack }: Props) {
   const [lastSent, setLastSent] = useState('');
   const [typingIndex, setTypingIndex] = useState(-1);
   const [view, setView] = useState<StudioView>('chat');
+  const [chatMode, setChatMode] = useState<ChatMode>('chat');
+  const [manualSelection, setManualSelection] = useState<ManualSelection>({
+    flavors: [], constraints: [], note: '',
+  });
   const [checkout, setCheckout] = useState(false);
   const inFlight = useRef(false);
   const phaseTimer = useRef<number | undefined>(undefined);
@@ -167,14 +174,36 @@ export function ProjectChat({ access, onBack }: Props) {
     }
   }
 
-  const palette = flavorPalette(data?.state?.saveur);
-  const robotPhase: RobotPhase = phase !== 'idle' ? phase : message.trim() ? 'talking' : 'idle';
-  const speech = phase !== 'idle' ? lastSent : message.trim();
+  function updateManualSelection(next: ManualSelection) {
+    const flavorsChanged = next.flavors.join('\0') !== manualSelection.flavors.join('\0');
+    const constraintsChanged = next.constraints.join('\0') !== manualSelection.constraints.join('\0');
+    setManualSelection(next);
+    if (!flavorsChanged && !constraintsChanged) return;
+    window.clearTimeout(phaseTimer.current);
+    const speech = [
+      next.flavors.length ? `Saveurs : ${next.flavors.join(', ')}` : 'Je choisis mes saveurs',
+      next.constraints.length ? `Contraintes : ${next.constraints.join(', ')}` : '',
+    ].filter(Boolean).join(' · ');
+    setLastSent(speech);
+    setPhase('talking');
+    phaseTimer.current = window.setTimeout(() => {
+      setPhase('working');
+      phaseTimer.current = window.setTimeout(finish, 1000);
+    }, WORKING_AFTER_MS);
+  }
+
+  const activeFlavor = chatMode === 'choose'
+    ? manualSelection.flavors[manualSelection.flavors.length - 1] ?? null
+    : data?.state?.saveur ?? null;
+  const palette = flavorPalette(activeFlavor);
+  const robotPhase: RobotPhase = phase !== 'idle' ? phase : chatMode === 'chat' && message.trim() ? 'talking' : 'idle';
+  const speech = phase !== 'idle' ? lastSent : chatMode === 'chat' ? message.trim() : '';
   const guide = getSuggestionGuide(data?.state);
   const pendingSliders = !!(sliders && data?.state &&
     (['sucre', 'acidite', 'floral'] as const).some((key) => sliders[key] !== data.state!.sliders[key]));
 
-  if (checkout && data) return <OrderCheckout access={access} budgetPerKg={data.project.budgetPerKg} onBack={() => setCheckout(false)} />;
+  if (checkout && data) return <OrderCheckout access={access} budgetPerKg={data.project.budgetPerKg}
+    manualSelection={manualSelection} onBack={() => setCheckout(false)} />;
 
   return (
     <main className="studio" data-view={view}>
@@ -184,7 +213,7 @@ export function ProjectChat({ access, onBack }: Props) {
       </header>
       <p className="studio__notice">{data?.mock
         ? 'Démo simulée : réponses et réglages fictifs, sans appel au service IA. Choisissez une suggestion ou écrivez librement.'
-        : 'Prototype de démonstration : les références et données documentaires sont fictives.'}</p>
+        : 'Prototype de démonstration : aperçu sensoriel fictif, données du catalogue à vérifier.'}</p>
       {loading && <p role="status">Chargement de votre projet…</p>}
       {error && <p role="alert" className="studio__error">{error}</p>}
       {!data && !loading && <Button onClick={() => setVersion((value) => value + 1)}>Réessayer</Button>}
@@ -202,49 +231,69 @@ export function ProjectChat({ access, onBack }: Props) {
         </nav>
         <div className="studio__grid">
           <section className="studio__panel studio__chat" aria-labelledby="chat-title">
-            <h2 id="chat-title">01 · Brief avec GivBot</h2>
-            <div className="studio__messages" aria-live="polite" ref={messages}>
-              <p className="studio__bubble studio__bubble--assistant"><span className="studio__bubble-label">GivBot</span>Bonjour ! Je suis GivBot. Parlons ensemble de votre projet.</p>
-              {data.messages.map((item, index) => (
-                <p key={index} className={`studio__bubble studio__bubble--${item.role}`}>
-                  <span className="studio__bubble-label">{item.role === 'assistant' ? 'GivBot' : 'Vous'}</span>
-                  {item.role === 'assistant'
-                    ? <TypedText text={item.content} animate={index === typingIndex} onProgress={keepBottom} />
-                    : item.content}
-                </p>
-              ))}
-              {sending && (
-                <p className="studio__bubble studio__bubble--thinking" role="status">
-                  <span className="studio__dots" aria-hidden="true"><i /><i /><i /></span>
-                  GivBot prépare votre flacon…
-                </p>
-              )}
+            <div className="studio__chat-heading">
+              <h2 id="chat-title">{chatMode === 'chat' ? '01 · Brief avec GivBot' : '01 · Votre sélection'}</h2>
+              <button type="button" className="studio__mode-toggle" aria-pressed={chatMode === 'choose'}
+                onClick={() => {
+                  window.clearTimeout(phaseTimer.current);
+                  setPhase('idle');
+                  setChatMode((mode) => mode === 'chat' ? 'choose' : 'chat');
+                }} disabled={sending}>
+                {chatMode === 'chat' ? 'Choisir mes saveurs' : 'Revenir au chat'}
+                <span aria-hidden="true">{chatMode === 'chat' ? '✦' : '↗'}</span>
+              </button>
             </div>
-            <form onSubmit={submit} className="studio__form">
-              <div className="studio__guide" role="group" aria-label="Suggestions pour guider la conversation">
-                <p className="studio__guide-title"><span aria-hidden="true">✦</span> {guide.question}</p>
-                <div className="studio__suggestions" key={guide.question}>
-                  {guide.suggestions.map((text, index) => (
-                    <button key={text} type="button" className="studio__chip" style={{ animationDelay: `${index * -0.5}s` }}
-                      disabled={sending} onClick={() => void send(text)}>
-                      {text}
-                    </button>
-                  ))}
+            <div className="studio__chat-content" hidden={chatMode !== 'chat'}>
+              <div className="studio__messages" aria-live="polite" ref={messages}>
+                <p className="studio__bubble studio__bubble--assistant"><span className="studio__bubble-label">GivBot</span>Bonjour ! Je suis GivBot. Parlons ensemble de votre projet.</p>
+                {data.messages.map((item, index) => (
+                  <p key={index} className={`studio__bubble studio__bubble--${item.role}`}>
+                    <span className="studio__bubble-label">{item.role === 'assistant' ? 'GivBot' : 'Vous'}</span>
+                    {item.role === 'assistant'
+                      ? <TypedText text={item.content} animate={index === typingIndex} onProgress={keepBottom} />
+                      : item.content}
+                  </p>
+                ))}
+                {sending && (
+                  <p className="studio__bubble studio__bubble--thinking" role="status">
+                    <span className="studio__dots" aria-hidden="true"><i /><i /><i /></span>
+                    GivBot prépare votre flacon…
+                  </p>
+                )}
+              </div>
+              <form onSubmit={submit} className="studio__form">
+                <div className="studio__guide" role="group" aria-label="Suggestions pour guider la conversation">
+                  <p className="studio__guide-title"><span aria-hidden="true">✦</span> {guide.question}</p>
+                  <div className="studio__suggestions" key={guide.question}>
+                    {guide.suggestions.map((text, index) => (
+                      <button key={text} type="button" className="studio__chip" style={{ animationDelay: `${index * -0.5}s` }}
+                        disabled={sending} onClick={() => void send(text)}>
+                        {text}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-              <TextareaField id="chat-message" label="Votre message" value={message} maxLength={4000}
-                onChange={(event) => setMessage(event.target.value)} onKeyDown={onKeyDown} disabled={sending} rows={2} />
-              <div className="studio__actions">
-                <Button type="button" variant="ghost" onClick={() => setVersion((value) => value + 1)} disabled={sending}>Actualiser</Button>
-                <Button type="submit" disabled={sending || !message.trim()}>Envoyer</Button>
-              </div>
-            </form>
+                <TextareaField id="chat-message" label="Votre message" value={message} maxLength={4000}
+                  onChange={(event) => setMessage(event.target.value)} onKeyDown={onKeyDown} disabled={sending} rows={2} />
+                <div className="studio__actions">
+                  <Button type="button" variant="ghost" onClick={() => setVersion((value) => value + 1)} disabled={sending}>Actualiser</Button>
+                  <Button type="submit" disabled={sending || !message.trim()}>Envoyer</Button>
+                </div>
+              </form>
+            </div>
+            <div className="studio__picker-content" hidden={chatMode !== 'choose'}>
+              <ManualAromaPicker access={access} disabled={sending}
+                selection={manualSelection} onChange={updateManualSelection} />
+            </div>
           </section>
           <section className="studio__panel studio__canvas" aria-labelledby="canvas-title">
             <h2 id="canvas-title">02 · Univers sensoriel</h2>
             <div className="studio__visual">
-              <SensoryOrb flavor={data.state?.saveur ?? null} sliders={sliders} active={robotPhase === 'working'} />
+              <SensoryOrb flavor={activeFlavor} sliders={sliders} active={robotPhase === 'working'} />
             </div>
+            {chatMode === 'choose' && <p className="studio__scene-caption">
+              Aperçu fictif : {activeFlavor ?? 'choisissez une saveur'}{manualSelection.flavors.length > 1 ? ' (dernière sélection)' : ''}.
+            </p>}
             <div className="studio__robots">
               <StudioRobots phase={robotPhase} speech={speech} liquid={palette.mid} sugar={sliders?.sucre ?? 50} />
             </div>
@@ -276,10 +325,20 @@ export function ProjectChat({ access, onBack }: Props) {
               <>
                 <h3>Précisions simulées</h3>
                 <dl className="studio__brief">
-                  <div><dt>Saveur</dt><dd>{data.state.saveur ? palette.name : 'Non définie'}</dd></div>
+                  <div><dt>Saveur</dt><dd>{data.state.saveur ? flavorPalette(data.state.saveur).name : 'Non définie'}</dd></div>
                   <div><dt>Émotion</dt><dd>{data.state.emotion ?? 'Non définie'}</dd></div>
                   <div><dt>Public cible</dt><dd>{data.state.cible ?? 'Non défini'}</dd></div>
                   <div><dt>Contraintes</dt><dd>{data.state.contraintes.join(', ') || 'Non définies'}</dd></div>
+                </dl>
+              </>
+            )}
+            {(manualSelection.flavors.length > 0 || manualSelection.constraints.length > 0 || manualSelection.note.trim()) && (
+              <>
+                <h3>Sélection manuelle</h3>
+                <dl className="studio__brief">
+                  <div><dt>Saveurs</dt><dd>{manualSelection.flavors.join(', ') || 'Non définies'}</dd></div>
+                  <div><dt>Contraintes</dt><dd>{manualSelection.constraints.join(', ') || 'Non définies'}</dd></div>
+                  {manualSelection.note.trim() && <div><dt>Précision</dt><dd>{manualSelection.note}</dd></div>}
                 </dl>
               </>
             )}

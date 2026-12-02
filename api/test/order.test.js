@@ -56,13 +56,24 @@ test('la commande simulée conserve son récapitulatif et ne retente que les env
     assert.equal((await request('GET', undefined, 'b'.repeat(43))).status, 401);
     assert.equal((await request('POST', { quantityKg: 0, confirmed: true })).status, 400);
     assert.equal((await request('POST', { quantityKg: 2 })).status, 400);
-    const first = await request('POST', { quantityKg: 2, confirmed: true });
+    const manualSelection = { flavors: ['Pêche', 'Fraise'], constraints: ['Vegan', 'Bio'], note: 'Une note <douce>' };
+    assert.equal((await request('POST', {
+      quantityKg: 2, confirmed: true, manualSelection: { ...manualSelection, flavors: ['A', 'B', 'C', 'D'] },
+    })).status, 400);
+    assert.equal((await request('POST', {
+      quantityKg: 2, confirmed: true, manualSelection: { ...manualSelection, note: 'x'.repeat(1001) },
+    })).status, 400);
+    const first = await request('POST', { quantityKg: 2, confirmed: true, manualSelection });
     assert.equal(first.status, 202);
     assert.deepEqual(await first.json(), {
       exists: true, quantityKg: 2, customerSent: true, teamSent: false, retryAllowed: true,
     });
     assert.match(sent[0].html, /&lt;Camille&gt;/);
     assert.match(sent[0].html, /&lt;fleur&gt;/);
+    assert.match(sent[0].html, /Une note &lt;douce&gt;/);
+    assert.match(sent[0].text, /saveurs : Pêche, Fraise/);
+    assert.match(sent[0].text, /contraintes demandées : Vegan, Bio/);
+    assert.match(sent[0].text, /Bio et sans allergènes : critères non vérifiés/);
     assert.match(sent[0].text, /10,00/);
     assert.equal(sent[0].to, 'camille@example.com');
     assert.equal(sent[1].to, 'team@example.com');

@@ -341,6 +341,52 @@ paths:
         '401': { description: Jeton invalide }
         '403': { description: Projet non accepté }
         '502': { description: Service IA indisponible ou réponse invalide }
+  /api/projects/{id}/aromas:
+    get:
+      summary: Recherche les arômes du catalogue pour les saveurs choisies
+      description: Bio et sans allergènes sont retournés comme critères non vérifiés et ne filtrent pas les résultats.
+      security:
+        - projectToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: flavor
+          in: query
+          required: true
+          description: Une à trois familles de saveur.
+          schema: { type: array, minItems: 1, maxItems: 3, items: { type: string, maxLength: 80 } }
+          style: form
+          explode: true
+        - name: constraint
+          in: query
+          description: Filtres vérifiables ou critères qui resteront non vérifiés.
+          schema:
+            type: array
+            maxItems: 6
+            items: { type: string, enum: [Naturel, Vegan, Halal, Casher, Bio, Sans allergènes] }
+          style: form
+          explode: true
+      responses:
+        '200':
+          description: Références trouvées (12 au maximum) et critères non vérifiés
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [aromas, total, unverifiedConstraints]
+                properties:
+                  aromas:
+                    type: array
+                    items: { $ref: '#/components/schemas/CatalogueAroma' }
+                  total: { type: integer, minimum: 0 }
+                  unverifiedConstraints:
+                    type: array
+                    items: { type: string, enum: [Bio, Sans allergènes] }
+        '400': { description: Saveurs ou contraintes invalides }
+        '401': { description: Jeton invalide }
+        '403': { description: Projet non accepté }
   /api/projects/{id}/order:
     parameters:
       - name: id
@@ -374,6 +420,22 @@ paths:
               properties:
                 quantityKg: { type: number, exclusiveMinimum: 0, maximum: 1000000000 }
                 confirmed: { const: true }
+                manualSelection:
+                  type: object
+                  description: Brouillon facultatif enregistré uniquement lors de la première validation et inclus dans le récapitulatif.
+                  required: [flavors, constraints, note]
+                  properties:
+                    flavors:
+                      type: array
+                      maxItems: 3
+                      uniqueItems: true
+                      items: { type: string, minLength: 1, maxLength: 80 }
+                    constraints:
+                      type: array
+                      maxItems: 6
+                      uniqueItems: true
+                      items: { type: string, enum: [Naturel, Vegan, Halal, Casher, Bio, Sans allergènes] }
+                    note: { type: string, maxLength: 1000 }
       responses:
         '200':
           description: Les deux e-mails ont été acceptés par le prestataire
@@ -471,6 +533,19 @@ components:
       properties:
         role: { type: string, enum: [user, assistant] }
         content: { type: string }
+    CatalogueAroma:
+      type: object
+      required: [ref, nom, famille, role, naturel, vegan, halal, casher, dosageBoissonLactee]
+      properties:
+        ref: { type: string }
+        nom: { type: string }
+        famille: { type: string }
+        role: { type: string }
+        naturel: { type: boolean, nullable: true }
+        vegan: { type: boolean, nullable: true }
+        halal: { type: boolean, nullable: true }
+        casher: { type: boolean, nullable: true }
+        dosageBoissonLactee: { type: number, nullable: true }
     CreateProjectRequest:
       type: object
       required:

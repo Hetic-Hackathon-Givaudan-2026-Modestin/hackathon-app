@@ -3,6 +3,12 @@ import { Router, type Request } from 'express';
 import type pg from 'pg';
 import type { MockState } from './mockChat.js';
 
+type ManualSelection = {
+  flavors: string[];
+  constraints: string[];
+  note: string;
+};
+
 type Snapshot = {
   fullName: string;
   company: string;
@@ -15,6 +21,7 @@ type Snapshot = {
   scoreSimulated: boolean;
   state: MockState | null;
   messages: { role: string; content: string }[];
+  manualSelection?: ManualSelection;
 };
 
 type Order = {
@@ -67,6 +74,23 @@ function escapeHtml(text: string) {
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
+function isManualSelection(value: unknown): value is ManualSelection {
+  if (!value || typeof value !== 'object' ||
+      !('flavors' in value) || !Array.isArray(value.flavors) ||
+      !('constraints' in value) || !Array.isArray(value.constraints) ||
+      !('note' in value) || typeof value.note !== 'string') return false;
+  const allowedConstraints = ['Naturel', 'Vegan', 'Halal', 'Casher', 'Sans allergènes', 'Bio'];
+  return value.flavors.length <= 3 &&
+    value.flavors.every((flavor: unknown) =>
+      typeof flavor === 'string' && flavor.trim().length > 0 && flavor.length <= 80) &&
+    new Set(value.flavors).size === value.flavors.length &&
+    value.constraints.length <= allowedConstraints.length &&
+    value.constraints.every((constraint: unknown) =>
+      typeof constraint === 'string' && allowedConstraints.includes(constraint)) &&
+    new Set(value.constraints).size === value.constraints.length &&
+    value.note.length <= 1000;
+}
+
 export function orderMail(order: Order, projectId: string, recipient: 'customer' | 'team'): Mail {
   const { snapshot } = order;
   const quantity = Number(order.quantity_kg);
@@ -93,6 +117,13 @@ export function orderMail(order: Order, projectId: string, recipient: 'customer'
       `pH : ${state.ph ?? 'Non défini'}`,
       `Référence : ${state.reference ?? 'Non définie'}`,
       `Réglages simulés : sucre ${state.sliders.sucre}, acidité ${state.sliders.acidite}, floral ${state.sliders.floral}`,
+    ] : []),
+    ...(snapshot.manualSelection ? [
+      `Sélection manuelle — saveurs : ${snapshot.manualSelection.flavors.join(', ') || 'Non définies'}`,
+      `Sélection manuelle — contraintes demandées : ${snapshot.manualSelection.constraints.join(', ') || 'Non définies'}`,
+      ...(snapshot.manualSelection.constraints.some((constraint) => constraint === 'Bio' || constraint === 'Sans allergènes')
+        ? ['Bio et sans allergènes : critères non vérifiés dans le catalogue.'] : []),
+      ...(snapshot.manualSelection.note ? [`Précision du client : ${snapshot.manualSelection.note}`] : []),
     ] : []),
     'Conversation :',
     ...snapshot.messages.map((message) => `${message.role === 'user' ? 'Client' : 'GivBot'} : ${message.content}`),
@@ -137,9 +168,13 @@ export function ordersRouter(
     const auth = credentials(req);
     if (!auth) { res.status(401).json({ error: 'Accès au projet refusé.' }); return; }
     const quantity: unknown = req.body?.quantityKg;
+    const manualSelection: unknown = req.body?.manualSelection;
     if (!req.is('application/json') || typeof quantity !== 'number' || !Number.isFinite(quantity) ||
         quantity <= 0 || quantity > 1_000_000_000 || req.body?.confirmed !== true) {
       res.status(400).json({ error: 'Indiquez une quantité valide et confirmez la simulation.' }); return;
+    }
+    if (manualSelection !== undefined && !isManualSelection(manualSelection)) {
+      res.status(400).json({ error: 'La sélection manuelle ou la précision est invalide.' }); return;
     }
     if (!config) { res.status(503).json({ error: 'Le service d’e-mail n’est pas configuré.' }); return; }
     const client = await db.connect();
@@ -169,7 +204,17 @@ export function ordersRouter(
       if (!result.rows[0]) {
         const history = await client.query(
           `SELECT role, content FROM ${mockMode ? 'mock_project_messages' : 'project_messages'} WHERE project_id = $1 ORDER BY id`, [auth.id]);
-        const snapshot: Snapshot = { ...project.rows[0], state: mockMode ? project.rows[0].state : null, messages: history.rows };
+        const snapshot: Snapshot = {
+          ...project.rows[0], state: mockMode ? project.rows[0].state : null, messages: history.rows,
+          ...(isManualSelection(manualSelection) && (manualSelection.flavors.length ||
+            manualSelection.constraints.length || manualSelection.note.trim()) ? {
+              manualSelection: {
+                flavors: manualSelection.flavors.map((flavor) => flavor.trim()),
+                constraints: manualSelection.constraints,
+                note: manualSelection.note.trim(),
+              },
+            } : {}),
+        };
         if (JSON.stringify(snapshot).length > 150_000) {
           res.status(400).json({ error: 'La conversation est trop longue pour être envoyée par e-mail.' }); return;
         }

@@ -72,8 +72,10 @@ en une transaction ; il ne supprime pas les références absentes. Une valeur
 inconnue reste inconnue et les mentions enregistrées ne sont pas des
 certifications. Le dosage est un pourcentage indicatif pour boisson lactée,
 à vérifier par le laboratoire. Bio et sans allergènes ne figurent pas dans le
-catalogue et doivent être confirmés. Cette étape ne crée pas encore de demande
-d'échantillons ni de recommandation et ne valide pas les droits ou la qualité.
+catalogue et doivent être confirmés. Le studio permet de rechercher des
+références par famille de saveur et filtre uniquement les critères documentés ;
+Bio et sans allergènes restent des demandes non vérifiées. Cette recherche ne
+crée pas de demande d'échantillons et ne valide pas les droits ou la qualité.
 
 ### Migrations Supabase en production
 
@@ -185,13 +187,26 @@ Les messages sont enregistrés dans PostgreSQL et l'historique du service IA est
 lié au projet. La base documentaire de l'IA doit être chargée pour répondre.
 Le service data actuel accepte le brief dans `context` mais ne l'exploite pas :
 ne supposez pas que le chat connaît les réponses du questionnaire.
-Le contenu, les références et l'aperçu sensoriel sont fictifs ; aucune fiche
-ou commande commerciale réelle n'est créée. Les migrations de production passent par la CI.
+Le contenu et l'aperçu sensoriel sont fictifs ; aucune fiche ou commande
+commerciale réelle n'est créée. Dans le studio, le chat s'ouvre par défaut et
+le bouton « Choisir mes saveurs » ouvre une recherche manuelle dans le catalogue
+Knowde importé. Les filtres Naturel, Vegan, Halal et Casher utilisent les
+indicateurs de ce catalogue ; Bio et sans allergènes sont affichés comme non
+vérifiés. La dernière saveur choisie colore l'aperçu fictif et anime les robots ;
+les saveurs, contraintes et la précision facultative sont un brouillon dans la
+page, ajouté au récapitulatif lors de la validation de la simulation. Un
+rechargement avant validation efface ce brouillon. Les migrations de production
+passent par la CI.
 En cas d'erreur après l'envoi, actualisez la conversation avant de réessayer :
 le service IA et PostgreSQL tiennent chacun un historique, qui peut diverger
 si une réponse est perdue ou si l'enregistrement échoue.
 
 ### Scoring et chat simulés sans service IA
+
+À l'ouverture sans projet enregistré, une courte animation illustre la
+rencontre et la création d'un flacon avant un guide plein écran du parcours.
+Elle peut être passée et ne se joue pas si l'utilisateur préfère les
+animations réduites ; un projet déjà enregistré reste accessible directement.
 
 Pour une démonstration sans service data, configurez `SCORING_PROVIDER=mock`
 et `CHAT_PROVIDER=mock`, puis redémarrez l'API. Sur un déploiement avec

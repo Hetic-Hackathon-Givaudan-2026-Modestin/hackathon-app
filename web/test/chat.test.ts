@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { loadChat, sendChatMessage } from '../src/lib/chat.ts';
 import { sendMockChat } from '../src/lib/mockChat.ts';
 import { flavorPalette, getSuggestionGuide } from '../src/lib/sensory.ts';
+import { aromaConstraints, flavorOptions, searchCatalogueAromas } from '../src/lib/aromaCatalog.ts';
 import { loadOrder, submitOrder } from '../src/lib/order.ts';
 
 const access = { id: '550e8400-e29b-41d4-a716-446655440000', accessToken: 'a'.repeat(43) };
@@ -61,6 +62,9 @@ test('envoie un message et rejette une réponse IA invalide ou une erreur HTTP',
 test('palette neutre par défaut et suggestions adaptées au brief', () => {
   assert.equal(flavorPalette(undefined).name, flavorPalette('inconnu').name);
   assert.equal(flavorPalette('peche').name, 'Pêche');
+  assert.equal(flavorPalette('Citron vert').name, 'Citron vert');
+  assert.equal(flavorPalette('mangue').name, 'Mangue');
+  assert.notEqual(flavorPalette('Citron vert').mid, flavorPalette('Fraise').mid);
   assert.ok(getSuggestionGuide(undefined).suggestions.length > 0);
   const state = {
     application: null, saveur: null, emotion: null, cible: null, contraintes: [],
@@ -73,6 +77,34 @@ test('palette neutre par défaut et suggestions adaptées au brief', () => {
   assert.match(getSuggestionGuide({ ...state, saveur: 'peche', emotion: 'fraîcheur', cible: 'adolescents', contraintes: ['Bio'] }).question, /affine/i);
 });
 
+test('propose les 61 saveurs et recherche le catalogue avec les contraintes choisies', async (t) => {
+  assert.equal(flavorOptions.length, 61);
+  assert.deepEqual(aromaConstraints, ['Naturel', 'Vegan', 'Halal', 'Casher', 'Sans allergènes', 'Bio']);
+  const result = {
+    aromas: [{
+      ref: 'REF-1', nom: 'Arôme fraise', famille: 'Fraise', role: 'Arôme',
+      naturel: true, vegan: true, halal: null, casher: null, dosageBoissonLactee: 0.1,
+    }],
+    total: 1,
+    unverifiedConstraints: ['Bio'],
+  };
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => Response.json(result));
+  assert.deepEqual(await searchCatalogueAromas(
+    access, ['Fraise', 'Citron vert'], ['Vegan', 'Bio'], new AbortController().signal,
+  ), result);
+  const [url, options] = fetchMock.mock.calls[0].arguments;
+  assert.equal(
+    url,
+    `/api/projects/${access.id}/aromas?flavor=Fraise&flavor=Citron+vert&constraint=Vegan&constraint=Bio`,
+  );
+  assert.deepEqual(options?.headers, { Authorization: `Bearer ${access.accessToken}` });
+  assert.equal(options?.cache, 'no-store');
+  fetchMock.mock.mockImplementation(async () => Response.json({ aromas: 'invalid' }));
+  await assert.rejects(searchCatalogueAromas(
+    access, ['Fraise'], [], new AbortController().signal,
+  ), /réponse du catalogue est invalide/);
+});
+
 test('vérifie et confirme la simulation avec le jeton du projet', async (t) => {
   const pending = { exists: true, quantityKg: 5, customerSent: true, teamSent: false, retryAllowed: true };
   const mock = t.mock.method(globalThis, 'fetch', async () => Response.json(pending, { status: 202 }));
@@ -80,6 +112,11 @@ test('vérifie et confirme la simulation avec le jeton du projet', async (t) => 
   const [url, options] = mock.mock.calls[0].arguments;
   assert.equal(url, `/api/projects/${access.id}/order`);
   assert.deepEqual(JSON.parse(String(options?.body)), { quantityKg: 5, confirmed: true });
+  const manualSelection = { flavors: ['Fraise'], constraints: ['Bio'] as const, note: 'Plus doux' };
+  await submitOrder(access, 5, { ...manualSelection, constraints: [...manualSelection.constraints] });
+  assert.deepEqual(JSON.parse(String(mock.mock.calls[1].arguments[1]?.body)), {
+    quantityKg: 5, confirmed: true, manualSelection,
+  });
   assert.deepEqual(await loadOrder(access), pending);
   mock.mock.mockImplementation(async () => Response.json({ error: 'Service indisponible' }, { status: 503 }));
   await assert.rejects(submitOrder(access, 5), /Service indisponible/);

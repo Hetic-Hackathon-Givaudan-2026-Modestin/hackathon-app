@@ -1,0 +1,39 @@
+.journey-scene__conversation,
+.journey-scene__bench,
+.journey-scene__handoff,
+.journey-scene__scent,
+.journey-scene__thumb { opacity: 0; }
+.journey-scene--conversation .journey-scene__client,
+.journey-scene--conversation .journey-scene__expert,
+.journey-scene--creation .journey-scene__client,
+.journey-scene--creation .journey-scene__expert { animation: journey-enter .9s ease both; }
+.journey-scene--conversation .journey-scene__expert,
+.journey-scene--creation .journey-scene__expert { animation-delay: .2s; }
+.journey-scene--conversation .journey-scene__conversation { animation: journey-dialog 3s ease both; }
+.journey-scene--creation .journey-scene__bench { animation: journey-lab 3.6s ease both; }
+.journey-scene--creation .journey-scene__sparkles { animation: journey-sparkle 1.2s ease-in-out infinite alternate; transform-origin: 402px 228px; }
+.journey-scene--creation .journey-scene__expert-arm { animation: journey-mix 1s ease-in-out infinite alternate; transform-origin: 584px 225px; }
+.journey-scene--handoff .journey-scene__handoff { animation: journey-transfer 4.7s ease both; }
+.journey-scene--handoff .journey-scene__expert-arm { animation: journey-reach 2s ease both; transform-origin: 584px 225px; }
+.journey-scene--handoff .journey-scene__client-arm { animation: journey-receive 3.2s ease both; transform-origin: 213px 225px; }
+.journey-scene--handoff .journey-scene__scent { animation: journey-smell 1.8s 2.5s ease both; }
+.journey-scene--handoff .journey-scene__thumb { animation: journey-thumb 1.4s 3.4s ease both; }
+.journey-scene--complete .journey-scene__bench { opacity: .7; }
+.journey-scene--complete .journey-scene__handoff { opacity: 1; transform: translate(-175px, -85px); }
+.journey-scene--complete .journey-scene__scent,
+.journey-scene--complete .journey-scene__thumb { opacity: 1; }
+
+@keyframes journey-enter { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes journey-dialog { 0% { opacity: 0; transform: translateY(10px); } 15%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes journey-lab { 0% { opacity: 0; transform: translateY(12px); } 15%, 88% { opacity: 1; transform: none; } 100% { opacity: .72; } }
+@keyframes journey-sparkle { from { opacity: .4; transform: scale(.7); } to { opacity: 1; transform: scale(1.15); } }
+@keyframes journey-mix { from { transform: rotate(-5deg); } to { transform: rotate(9deg); } }
+@keyframes journey-transfer { 0% { opacity: 0; transform: translate(95px, 0); } 12% { opacity: 1; } 45% { opacity: 1; transform: translate(-90px, 0); } 72%, 95% { opacity: 1; transform: translate(-175px, -85px); } 100% { opacity: 1; transform: translate(-175px, -85px); } }
+@keyframes journey-reach { 50% { transform: rotate(15deg); } }
+@keyframes journey-receive { 40% { transform: rotate(-10deg); } 80%, 100% { transform: rotate(-35deg); } }
+@keyframes journey-smell { 0%, 100% { opacity: 0; } 30%, 75% { opacity: 1; } }
+@keyframes journey-thumb { 0% { opacity: 0; transform: translate(260px, 170px) scale(.5); } 35%, 100% { opacity: 1; transform: translate(260px, 155px) scale(1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .journey-scene * { animation: none !important; transition: none !important; }
+}
