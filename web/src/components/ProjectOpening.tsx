@@ -4,6 +4,12 @@ import './ProjectOpening.css';
 
 type Props = { onComplete: () => void };
 
+const steps = [
+  { title: 'Vous décrivez votre projet', caption: 'Huit questions courtes, une par écran.' },
+  { title: 'GivBot l’évalue', caption: 'Accompagnement Givaudan ou catalogue en ligne.' },
+  { title: 'Vous choisissez vos saveurs', caption: 'Avec GivBot, puis une seule demande.' },
+] as const;
+
 const story = [
   { title: 'Givaudan', caption: 'Une idée, une rencontre, une création.' },
   { title: 'Vous racontez', caption: 'Votre idée et votre univers.' },
@@ -56,30 +62,24 @@ export function ProjectOpening({ onComplete }: Props) {
           Passer l’animation
         </button>
       )}
-      <p className="opening__label">Une expérience imaginée par Givaudan · Démonstration</p>
       <div className="opening__content">
         <div className="opening__brand" aria-hidden="true">Givaudan<span>✦</span></div>
         <ProjectJourneyScene stage={showGuide ? 'complete' : stage === 1 ? 'conversation' : stage === 2 ? 'creation' : 'handoff'} />
         {showGuide ? (
           <section className="opening__guide" aria-labelledby="opening-title">
-            <p className="opening__eyebrow">Votre parcours, en trois temps</p>
-            <h1 id="opening-title">Une idée. Une création. Une découverte.</h1>
+            <h1 id="opening-title">Trouvez l’arôme de votre prochain produit.</h1>
             <ol className="opening__steps">
-              {story.slice(1).map((item, index) => (
+              {steps.map((item, index) => (
                 <li key={item.title}>
-                  <span className="opening__step-number">0{index + 1}</span>
+                  <span className="opening__step-number">{index + 1}</span>
                   <strong>{item.title}</strong>
                   <span>{item.caption}</span>
                 </li>
               ))}
             </ol>
-            <p className="opening__guide-note">
-              Quelques questions pour comprendre votre projet. Si son score de démonstration est inférieur à 60, cap sur Knowde.
-            </p>
             <button className="opening__continue" type="button" onClick={() => complete.current()}>
               Découvrir mon parcours <span aria-hidden="true">↗</span>
             </button>
-            <p className="opening__disclaimer">Démonstration · Résultats indicatifs à confirmer avec notre équipe.</p>
           </section>
         ) : (
           <div className="opening__words" aria-live="polite" aria-atomic="true">

@@ -15,11 +15,12 @@ type Props = {
   disabled: boolean;
   selection: ManualSelection;
   onChange: (selection: ManualSelection) => void;
+  fromChat?: string[];
 };
 const favorites = ['Pêche', 'Fraise', 'Citron', 'Vanille'];
 const emptyResult: CatalogueSearchResult = { aromas: [], total: 0, unverifiedConstraints: [] };
 
-export function ManualAromaPicker({ access, disabled, selection, onChange }: Props) {
+export function ManualAromaPicker({ access, disabled, selection, onChange, fromChat = [] }: Props) {
   const { flavors: selectedFlavors, constraints: selectedConstraints } = selection;
   const [search, setSearch] = useState('');
   const [showAll, setShowAll] = useState(false);
@@ -85,13 +86,17 @@ export function ManualAromaPicker({ access, disabled, selection, onChange }: Pro
           <h3 id="picker-flavors-title"><span>01</span> Vos saveurs</h3>
           <span className="studio__picker-count">{selectedFlavors.length} / 3</span>
         </div>
-        <p className="studio__picker-hint">Choisissez jusqu’à trois pistes pour votre création.</p>
+        <p className="studio__picker-hint">
+          {selectedFlavors.some((flavor) => fromChat.includes(flavor))
+            ? 'Repris de votre conversation avec GivBot. Ajoutez ou retirez des saveurs, jusqu’à trois.'
+            : 'Choisissez jusqu’à trois saveurs.'}
+        </p>
         <div className="studio__selected-flavors" aria-live="polite">
           {selectedFlavors.length
             ? selectedFlavors.map((flavor) => (
               <button key={flavor} type="button" className="studio__selected-chip"
                 aria-label={`Retirer ${flavor}`} disabled={disabled} onClick={() => toggleFlavor(flavor)}>
-                {flavor}<span aria-hidden="true"> ×</span>
+                {flavor}{fromChat.includes(flavor) && <small className="studio__chip-source"> · GivBot</small>}<span aria-hidden="true"> ×</span>
               </button>
             ))
             : <span className="studio__empty-selection">Vos saveurs apparaîtront ici.</span>}
@@ -154,7 +159,6 @@ export function ManualAromaPicker({ access, disabled, selection, onChange }: Pro
           placeholder="Ex. une note plus gourmande…" maxLength={1000}
           value={selection.note} disabled={disabled}
           onChange={(event) => onChange({ ...selection, note: event.target.value })} />
-        <p className="studio__picker-hint">Brouillon conservé sur cette page jusqu’à la validation.</p>
       </div>
 
       <section className="studio__picker-section studio__aroma-results" aria-labelledby="picker-results-title">

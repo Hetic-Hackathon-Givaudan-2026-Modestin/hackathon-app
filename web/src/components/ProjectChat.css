@@ -730,3 +730,5 @@
   }
   .studio__mode-toggle { transition: none; }
 }
+
+.studio__chip-source { opacity: .75; font-size: .62rem; }

@@ -36,7 +36,6 @@ export function ProjectLayout({
       <aside className="project__hero">
         {immersive && !accepted && <ProjectShader />}
         <p className="project__brand">Givaudan</p>
-        {immersive && <p className="project__hero-kicker">Imaginons la suite ensemble <span aria-hidden="true">✦</span></p>}
         <h1>{title}</h1>
         <p className="project__bubble" role="status" aria-live="polite">
           {bubble}
@@ -52,9 +51,6 @@ export function ProjectLayout({
             <span className="project__scene-spark project__scene-spark--two" aria-hidden="true">✧</span>
           </div>
         ) : <GivBot mood={mood} />}
-        <p className="project__footer">
-          Évaluation de projet · Création sur mesure · Parfumerie et arômes
-        </p>
       </aside>
       <main className="project__card">{children}</main>
       {accepted && animateAcceptance && <ProjectFireworks />}

@@ -74,7 +74,7 @@ export function OrderCheckout({ access, budgetPerKg, manualSelection, onBack }: 
         <section className="order__complete-content" aria-labelledby="order-complete-title">
           <p className="order__eyebrow">Givaudan · Flavour Studio</p>
           <h1 ref={title} id="order-complete-title" tabIndex={-1}>Merci, votre projet prend son envol.</h1>
-          <p className="order__complete-summary">Simulation enregistrée <span aria-hidden="true">·</span> {status.quantityKg} kg</p>
+          <p className="order__complete-summary">Demande enregistrée <span aria-hidden="true">·</span> {status.quantityKg} kg</p>
           <div className="order__receipts" aria-label="Statut des récapitulatifs e-mail">
             <p className={status.customerSent ? 'is-sent' : 'is-pending'}>
               <span aria-hidden="true">{status.customerSent ? '✓' : '·'}</span>
@@ -85,7 +85,6 @@ export function OrderCheckout({ access, budgetPerKg, manualSelection, onBack }: 
               Équipe Givaudan <strong>{status.teamSent ? 'confirmé' : 'à vérifier'}</strong>
             </p>
           </div>
-          <p className="order__delivery-note">Envoi accepté par le prestataire, sans garantie de distribution.</p>
           {error && <p role="alert" className="order__alert">{error}</p>}
           {(!status.customerSent || !status.teamSent) && status.retryAllowed && (
             <form onSubmit={submit} className="order__retry">
@@ -97,9 +96,6 @@ export function OrderCheckout({ access, budgetPerKg, manualSelection, onBack }: 
           {(!status.customerSent || !status.teamSent) && !status.retryAllowed &&
             <p className="order__delivery-note">Délai de nouvelle tentative dépassé ; contactez l’équipe pour vérifier.</p>}
           <Button type="button" onClick={onBack} disabled={sending}>Retour au studio <span aria-hidden="true">↗</span></Button>
-          <p className="order__fine-print">
-            Simulation sans commande réelle. Estimation approximative ; des frais supplémentaires peuvent s’ajouter.
-          </p>
         </section>
       </main>
     );
@@ -108,15 +104,10 @@ export function OrderCheckout({ access, budgetPerKg, manualSelection, onBack }: 
   return (
     <main className="order">
       <section className="order__card">
-        <p className="order__eyebrow">Givaudan · Démonstration</p>
-        <h1 ref={title} tabIndex={-1}>Finaliser votre simulation</h1>
-        <p>Indiquez la quantité d’arôme souhaitée. Cette simulation ne déclenche ni commande réelle ni paiement.</p>
-        <p>Le récapitulatif, y compris votre conversation, sera envoyé à votre adresse et à l’équipe Givaudan via un prestataire d’e-mail.</p>
-        {(manualSelection.flavors.length > 0 || manualSelection.constraints.length > 0 || manualSelection.note.trim()) && (
-          <p>Votre sélection manuelle et votre précision seront également incluses dans ce récapitulatif.</p>
-        )}
-        <p>L’estimation utilise votre budget indicatif par kg : elle est approximative et des frais supplémentaires peuvent s’ajouter.</p>
-        {loading && <p role="status">Vérification de la simulation…</p>}
+        <p className="order__eyebrow">Givaudan</p>
+        <h1 ref={title} tabIndex={-1}>Finaliser votre demande</h1>
+        <p>Indiquez la quantité d’arôme souhaitée. Le récapitulatif, avec votre sélection et votre conversation, est envoyé par e-mail à vous et à l’équipe Givaudan.</p>
+        {loading && <p role="status">Vérification de votre demande…</p>}
         {error && <p role="alert">{error}</p>}
         {!loading && !status && <Button type="button" onClick={() => setVersion((n) => n + 1)}>Vérifier à nouveau</Button>}
         {status && (
@@ -124,7 +115,7 @@ export function OrderCheckout({ access, budgetPerKg, manualSelection, onBack }: 
             <TextField id="order-quantity" type="number" label="Quantité d’arôme (kg)" min="0" max="1000000000" step="any"
               value={quantity} onChange={(event) => setQuantity(event.target.value)} required disabled={sending} />
             <p>{estimate ? `Estimation indicative : ${estimate}` : 'Estimation indisponible sans quantité et budget renseignés.'}</p>
-            <Button type="submit" disabled={!valid || sending}>{sending ? 'Validation en cours…' : 'Confirmer et envoyer la simulation'}</Button>
+            <Button type="submit" disabled={!valid || sending}>{sending ? 'Envoi en cours…' : 'Confirmer ma demande'}</Button>
           </form>
         )}
         <Button type="button" variant="ghost" onClick={onBack} disabled={sending}>Retour au studio</Button>

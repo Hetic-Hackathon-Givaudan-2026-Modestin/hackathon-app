@@ -23,7 +23,7 @@ export function getBotSpeech(
     return {
       mood: 'greeting',
       message:
-        'Bonjour, je suis GivBot ! Je vais faire connaissance avec vous et votre projet avant de le préparer. Attention : ceci est une démonstration simulée.',
+        'Bonjour, je suis GivBot ! Je vais faire connaissance avec vous et votre projet avant de le préparer.',
     };
 
   if (state === 'submitting' || state === 'loading')
@@ -42,7 +42,7 @@ export function getBotSpeech(
   if (state === 'done' && status === 'accepted')
     return {
       mood: 'happy',
-      message: `Merci${name ? ` ${name}` : ''} ! Votre projet a été accepté pour cette démonstration.`,
+      message: `Merci${name ? ` ${name}` : ''} ! Votre projet est accepté.`,
     };
 
   if (state === 'done')

@@ -61,7 +61,7 @@ export function ProjectPage() {
   const [access, setAccess] = useState<ProjectAccess | null>(null);
   const [status, setStatus] = useState<ProjectStatus>();
   const [score, setScore] = useState<number | null>(null);
-  const [scoreSimulated, setScoreSimulated] = useState(false);
+  const [, setScoreSimulated] = useState(false);
   const [message, setMessage] = useState('');
   const [storageWarning, setStorageWarning] = useState('');
   const [restoreVersion, setRestoreVersion] = useState(0);
@@ -274,7 +274,6 @@ export function ProjectPage() {
             <div className="project__question-heading">
               <span className="project__eyebrow">{projectStepLabels[projectSteps.indexOf(step)]}</span>
               <h2 ref={heading} tabIndex={-1}>{questionTitles[question.field]}</h2>
-              <p>Prenons le temps de dessiner votre projet, ensemble.</p>
             </div>
             {shows('fullName') && (
               <TextField
@@ -433,22 +432,16 @@ export function ProjectPage() {
       )}
       {flow === 'done' && status === 'accepted' && (
         <section className="project__celebration" aria-labelledby="accepted-title">
-          <p className="project__celebration-eyebrow">Une nouvelle histoire commence</p>
           <h2 id="accepted-title">Votre projet est accepté<span aria-hidden="true">.</span></h2>
           <p className="project__celebration-copy">
-            Votre projet répond aux critères provisoires de la démonstration.
-            Continuons à l’imaginer ensemble avec GivBot.
+            Votre projet correspond à un accompagnement Givaudan.
+            Choisissez maintenant vos saveurs avec GivBot.
           </p>
           {score !== null && (
             <div className="project__score">
-              <p className="project__score-label">{scoreSimulated ? 'Score simulé' : 'Votre score final'}</p>
+              <p className="project__score-label">Score du projet</p>
               <p className="project__score-number">
                 <strong>{score}</strong><span> / 100</span>
-              </p>
-              <p className="project__score-note">
-                {scoreSimulated
-                  ? 'Résultat fictif de démonstration, sans décision métier.'
-                  : 'Barème provisoire, incluant la pénalité éventuelle.'}
               </p>
             </div>
           )}
@@ -458,7 +451,6 @@ export function ProjectPage() {
             {access && <Button type="button" onClick={() => setShowChat(true)}>Discuter avec GivBot <span aria-hidden="true">↗</span></Button>}
             {storageWarning && <Button type="button" variant="ghost" onClick={retrySavingAccess}>Enregistrer l’accès</Button>}
             <div className="project__celebration-secondary">
-              <Button type="button" variant="ghost" onClick={refreshStatus}>Actualiser le statut</Button>
               <Button type="button" variant="ghost" onClick={restart}>Déposer un autre projet</Button>
             </div>
           </div>

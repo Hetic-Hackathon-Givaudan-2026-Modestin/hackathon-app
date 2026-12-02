@@ -11,6 +11,7 @@ import { loadChat, sendChatMessage, type ChatData, type ChatMessage } from '../l
 import { sendMockChat, type Sliders } from '../lib/mockChat';
 import { flavorPalette, getSuggestionGuide } from '../lib/sensory';
 import type { ManualSelection } from '../lib/aromaCatalog';
+import { selectionFromChat } from '../lib/chatSelection';
 import {
   launchTimingOptions,
   marketOptions,
@@ -67,6 +68,8 @@ export function ProjectChat({ access, onBack }: Props) {
     flavors: [], constraints: [], note: '',
   });
   const [checkout, setCheckout] = useState(false);
+  const [fromChat, setFromChat] = useState<string[]>([]);
+  const suggested = useRef(new Set<string>());
   const inFlight = useRef(false);
   const phaseTimer = useRef<number | undefined>(undefined);
   const messages = useRef<HTMLDivElement>(null);
@@ -174,6 +177,23 @@ export function ProjectChat({ access, onBack }: Props) {
     }
   }
 
+  // En passant au choix des saveurs, reprend ce que le client a déjà dit à GivBot (une seule fois par élément).
+  function prefillFromChat() {
+    if (!data) return;
+    const found = selectionFromChat(data.messages, data.state?.saveur, data.state?.contraintes);
+    const flavors = found.flavors.filter((f) => !suggested.current.has(`f:${f}`) && !manualSelection.flavors.includes(f));
+    const constraints = found.constraints.filter((c) => !suggested.current.has(`c:${c}`) && !manualSelection.constraints.includes(c));
+    flavors.forEach((f) => suggested.current.add(`f:${f}`));
+    constraints.forEach((c) => suggested.current.add(`c:${c}`));
+    if (!flavors.length && !constraints.length) return;
+    setFromChat((list) => [...list, ...flavors]);
+    setManualSelection({
+      ...manualSelection,
+      flavors: [...manualSelection.flavors, ...flavors].slice(0, 3),
+      constraints: [...manualSelection.constraints, ...constraints],
+    });
+  }
+
   function updateManualSelection(next: ManualSelection) {
     const flavorsChanged = next.flavors.join('\0') !== manualSelection.flavors.join('\0');
     const constraintsChanged = next.constraints.join('\0') !== manualSelection.constraints.join('\0');
@@ -211,9 +231,7 @@ export function ProjectChat({ access, onBack }: Props) {
         <div><p className="studio__brand">Givaudan · Flavour Studio</p><h1>Votre espace de création</h1></div>
         <Button type="button" variant="ghost" onClick={onBack} disabled={sending}>Retour au projet</Button>
       </header>
-      <p className="studio__notice">{data?.mock
-        ? 'Écrivez à GivBot ou choisissez vos saveurs dans la liste. Démo simulée : réponses et réglages fictifs, sans appel au service IA.'
-        : 'Écrivez à GivBot ou choisissez vos saveurs dans la liste. Prototype : aperçu sensoriel fictif, données du catalogue à vérifier.'}</p>
+      <p className="studio__notice">Écrivez à GivBot ou choisissez directement vos saveurs : ce que vous dites à GivBot est repris dans votre sélection.</p>
       {loading && <p role="status">Chargement de votre projet…</p>}
       {error && <p role="alert" className="studio__error">{error}</p>}
       {!data && !loading && <Button onClick={() => setVersion((value) => value + 1)}>Réessayer</Button>}
@@ -237,6 +255,7 @@ export function ProjectChat({ access, onBack }: Props) {
                 onClick={() => {
                   window.clearTimeout(phaseTimer.current);
                   setPhase('idle');
+                  if (chatMode === 'chat') prefillFromChat();
                   setChatMode((mode) => mode === 'chat' ? 'choose' : 'chat');
                 }} disabled={sending}>
                 {chatMode === 'chat' ? 'Choisir mes saveurs' : 'Revenir au chat'}
@@ -282,7 +301,7 @@ export function ProjectChat({ access, onBack }: Props) {
               </form>
             </div>
             <div className="studio__picker-content" hidden={chatMode !== 'choose'}>
-              <ManualAromaPicker access={access} disabled={sending}
+              <ManualAromaPicker access={access} disabled={sending} fromChat={fromChat}
                 selection={manualSelection} onChange={updateManualSelection} />
             </div>
           </section>
@@ -291,9 +310,6 @@ export function ProjectChat({ access, onBack }: Props) {
             <div className="studio__visual">
               <SensoryOrb flavor={activeFlavor} sliders={sliders} active={robotPhase === 'working'} />
             </div>
-            {chatMode === 'choose' && <p className="studio__scene-caption">
-              Aperçu fictif : {activeFlavor ?? 'choisissez une saveur'}{manualSelection.flavors.length > 1 ? ' (dernière sélection)' : ''}.
-            </p>}
             <div className="studio__robots">
               <StudioRobots phase={robotPhase} speech={speech} liquid={palette.mid} sugar={sliders?.sucre ?? 50} />
             </div>
@@ -307,7 +323,7 @@ export function ProjectChat({ access, onBack }: Props) {
                 ))}
                 <Button type="button" onClick={applySliders} disabled={sending}>Appliquer</Button>
               </div>
-            ) : <p className="studio__scene-caption">Aperçu visuel uniquement. Aucune formulation réelle.</p>}
+            ) : null}
           </section>
           <section className="studio__panel studio__side" aria-labelledby="brief-title">
             <h2 id="brief-title">03 · Votre brief</h2>
@@ -323,7 +339,7 @@ export function ProjectChat({ access, onBack }: Props) {
             </dl>
             {data.mock && data.state && (
               <>
-                <h3>Précisions simulées</h3>
+                <h3>Ce que GivBot a retenu</h3>
                 <dl className="studio__brief">
                   <div><dt>Saveur</dt><dd>{data.state.saveur ? flavorPalette(data.state.saveur).name : 'Non définie'}</dd></div>
                   <div><dt>Émotion</dt><dd>{data.state.emotion ?? 'Non définie'}</dd></div>
@@ -334,7 +350,7 @@ export function ProjectChat({ access, onBack }: Props) {
             )}
             {(manualSelection.flavors.length > 0 || manualSelection.constraints.length > 0 || manualSelection.note.trim()) && (
               <>
-                <h3>Sélection manuelle</h3>
+                <h3>Votre sélection</h3>
                 <dl className="studio__brief">
                   <div><dt>Saveurs</dt><dd>{manualSelection.flavors.join(', ') || 'Non définies'}</dd></div>
                   <div><dt>Contraintes</dt><dd>{manualSelection.constraints.join(', ') || 'Non définies'}</dd></div>
@@ -342,9 +358,8 @@ export function ProjectChat({ access, onBack }: Props) {
                 </dl>
               </>
             )}
-            <p className="studio__description">{data.project.description}</p>
             {pendingSliders && <p>Appliquez vos réglages sensoriels avant de finaliser.</p>}
-            <Button type="button" disabled={sending || pendingSliders} onClick={() => setCheckout(true)}>Finaliser la simulation</Button>
+            <Button type="button" disabled={sending || pendingSliders} onClick={() => setCheckout(true)}>Finaliser ma demande</Button>
           </section>
         </div>
         </>
