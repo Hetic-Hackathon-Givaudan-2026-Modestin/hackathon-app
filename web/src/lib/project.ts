@@ -86,9 +86,6 @@ export const roleOptions: Option[] = [
 export const marketOptions: Option[] = [
   { value: 'agro', label: 'Agroalimentaire' },
   { value: 'perfume', label: 'Parfumerie' },
-  { value: 'beauty', label: 'Beauté et soins' },
-  { value: 'home', label: 'Entretien et maison' },
-  { value: 'other', label: 'Autre' },
 ];
 
 export const salesZoneOptions: Option[] = [
