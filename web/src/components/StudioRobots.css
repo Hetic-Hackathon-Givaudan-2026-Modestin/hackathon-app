@@ -1,0 +1,113 @@
+.studio-robots {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  border: 0;
+  border-radius: 14px;
+  background: radial-gradient(ellipse at 50% 75%, #b0284f, transparent 70%),
+    linear-gradient(160deg, #8a1538, #5c0d25);
+}
+
+.studio-robots__scene {
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+
+.studio-robots__caption {
+  margin: 0;
+  padding: 0.25rem 0.5rem 0.4rem;
+  color: #f3d7bd;
+  font-size: 0.78rem;
+  text-align: center;
+}
+
+.studio-robots__speech {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.5rem;
+  display: -webkit-box;
+  max-width: 48%;
+  margin: 0;
+  padding: 0.35rem 0.65rem;
+  overflow: hidden;
+  border-radius: 14px 14px 14px 2px;
+  background: #fff8ee;
+  color: #3a1620;
+  font-size: 0.78rem;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+  animation: sr-pop 0.35s ease-out;
+}
+
+.sr__robot { animation: sr-breathe 3s ease-in-out infinite; }
+.sr__lab .sr__robot { animation-delay: -1.2s; }
+.sr__mouth { opacity: 0; }
+.sr__liquid { transition: fill 0.9s, y 0.9s; }
+.sr__antenna { animation: sr-blink 3s ease-in-out infinite; }
+.sr__eyes { animation: sr-eyes 5s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.sr__lab .sr__arm { animation: sr-swirl 3.4s ease-in-out infinite; }
+.sr__fizz { opacity: 0; animation: sr-fizz 2.6s ease-in infinite; }
+.sr__fizz--2 { animation-delay: -0.9s; }
+.sr__fizz--3 { animation-delay: -1.7s; }
+.studio-robots__waves path { opacity: 0; }
+.studio-robots__sparkles { transform-box: fill-box; transform-origin: center; animation: sr-sparkle 2.5s ease-in-out infinite; }
+
+/* Le client parle : sa bouche bouge, ses ondes partent vers Givaudan. */
+.studio-robots--talking .sr__client .sr__smile { opacity: 0; }
+.studio-robots--talking .sr__client .sr__mouth { opacity: 1; animation: sr-talk 0.26s ease-in-out infinite alternate; }
+.studio-robots--talking .sr__client .sr__arm { animation: sr-gesture 0.9s ease-in-out infinite; }
+.studio-robots--talking .sr__client .sr__head { animation: sr-nod 0.7s ease-in-out infinite; }
+.studio-robots--talking .studio-robots__waves path { animation: sr-wave 1s ease-out infinite; }
+.studio-robots--talking .studio-robots__waves path:nth-child(2) { animation-delay: 0.18s; }
+.studio-robots--talking .studio-robots__waves path:nth-child(3) { animation-delay: 0.36s; }
+
+/* Givaudan écoute : tête penchée, regard vers le client, il continue de manipuler le flacon. */
+.studio-robots--talking .sr__lab .sr__head { animation: sr-listen 1.8s ease-in-out infinite; }
+.studio-robots--talking .sr__lab .sr__antenna { animation: sr-blink 0.6s ease-in-out infinite; }
+.studio-robots--talking .sr__lab .sr__arm { animation: sr-swirl 1.6s ease-in-out infinite; }
+
+/* Givaudan prépare : le flacon est secoué et pétille. */
+.studio-robots--working .sr__lab .sr__arm { animation: sr-shake 0.45s ease-in-out infinite; }
+.studio-robots--working .sr__fizz { animation-duration: 0.9s; }
+.studio-robots--working .sr__lab .sr__chest { animation: sr-blink 0.5s ease-in-out infinite; }
+.studio-robots--working .sr__client .sr__head { animation: sr-listen 2.4s ease-in-out infinite; }
+
+/* Résultat : le flacon est levé, tout le monde sourit. */
+.studio-robots--done .sr__lab .sr__arm { animation: sr-present 2.4s ease-out forwards; }
+.studio-robots--done .sr__client .sr__arm { animation: sr-cheer 0.8s ease-in-out infinite; }
+.studio-robots--done .sr__head { animation: sr-nod 0.6s ease-in-out 3; }
+.studio-robots--done .studio-robots__sparkles { animation-duration: 0.7s; }
+
+@keyframes sr-breathe { 50% { transform: translateY(-2px); } }
+@keyframes sr-blink { 50% { opacity: 0.25; } }
+@keyframes sr-eyes { 0%, 40%, 100% { transform: translateX(0) scaleY(1); } 44% { transform: translateX(0) scaleY(0.1); } 60% { transform: translateX(2px); } 80% { transform: translateX(-1px); } }
+@keyframes sr-swirl { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-9deg); } }
+@keyframes sr-shake { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(7deg) translateY(-2px); } }
+@keyframes sr-present { to { transform: rotate(-38deg) translateY(-3px); } }
+@keyframes sr-gesture { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-26deg); } }
+@keyframes sr-cheer { 0%, 100% { transform: rotate(-20deg); } 50% { transform: rotate(-34deg); } }
+@keyframes sr-talk { to { transform: scaleY(2.6); } }
+@keyframes sr-nod { 50% { transform: rotate(3deg) translateY(1px); } }
+@keyframes sr-listen { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-7deg); } }
+@keyframes sr-fizz { 0% { opacity: 0; transform: translateY(0); } 20% { opacity: 0.9; } 100% { opacity: 0; transform: translateY(-22px); } }
+@keyframes sr-wave { 0% { opacity: 0; transform: translateX(-6px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translateX(34px); } }
+@keyframes sr-sparkle { 0%, 100% { opacity: 0.25; transform: scale(0.8); } 50% { opacity: 0.9; transform: scale(1.1); } }
+@keyframes sr-pop { from { opacity: 0; transform: scale(0.7) translateY(6px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-robots *,
+  .studio-robots__speech {
+    animation: none !important;
+    transition: none;
+  }
+
+  .studio-robots--talking .sr__client .sr__mouth { opacity: 1; }
+  .studio-robots--talking .studio-robots__waves path { opacity: 1; }
+}

@@ -1,0 +1,719 @@
+openapi: 3.1.1
+info:
+  title: Hackathon API
+  version: 0.1.0
+  description: API utilisée par le front pour gérer les comptes et les questions.
+servers:
+  - url: http://localhost:3000
+    description: Développement local
+paths:
+  /api/session:
+    post:
+      summary: Ouvre une session de 12 heures
+      operationId: createSession
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+      responses:
+        '204':
+          description: Session créée ; cookie HttpOnly, SameSite Strict et Secure en production.
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+        '400':
+          description: Données invalides
+        '401':
+          description: Identifiants incorrects
+        '403':
+          description: Requête refusée
+        '429':
+          description: Trop de tentatives de connexion
+    get:
+      summary: Retourne le profil de la session active
+      operationId: getSession
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Profil connecté
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Session absente ou expirée
+    delete:
+      summary: Déconnecte et invalide la session
+      operationId: deleteSession
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '204':
+          description: Session supprimée
+        '403':
+          description: Requête refusée
+  /api/users:
+    post:
+      summary: Crée un compte utilisateur sans ouvrir de session
+      operationId: createUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '201':
+          description: Compte créé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          description: Informations invalides
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Adresse email déjà utilisée, sans distinction de casse
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Erreur lors de la création du compte
+  /api/health:
+    get:
+      summary: Vérifie la connexion à la base de données
+      operationId: getHealth
+      responses:
+        '200':
+          description: API et base de données disponibles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+  /api/questions:
+    get:
+      summary: Liste les dix dernières questions enregistrées
+      operationId: listQuestions
+      responses:
+        '200':
+          description: Questions, de la plus récente à la plus ancienne
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Question'
+    post:
+      summary: Envoie une question au service IA et enregistre la réponse
+      operationId: createQuestion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateQuestionRequest'
+      responses:
+        '201':
+          description: Question et réponse enregistrées
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Question'
+        '400':
+          description: Question absente ou vide
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Échec de l'appel au service IA ou de l'enregistrement
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/projects:
+    post:
+      summary: Dépose un projet, l'évalue et l'enregistre
+      description: >-
+        Un client déjà passé chez Givaudan est accepté directement. Sinon le
+        projet (sans nom, email ni entreprise) est envoyé au service de scoring, qui
+        retourne un score de 0 à 100 ; à partir de 60, le projet est accepté,
+        sinon refusé. Si l'évaluation échoue, le projet reste en attente.
+        La réponse inclut le score final (null sans score, notamment pour un
+        client existant ou en attente). Le jeton d'accès n'est retourné qu'ici.
+      operationId: createProject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProjectRequest'
+      responses:
+        '201':
+          description: Projet enregistré
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedProject'
+        '400':
+          description: Informations invalides ; `fields` liste les champs en cause
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Le contenu n'est pas du JSON
+        '429':
+          description: Trop de projets envoyés depuis cette adresse
+  /api/projects/{id}:
+    get:
+      summary: Retourne le statut et le score d'un projet
+      operationId: getProject
+      security:
+        - projectToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Statut et score du projet accessibles avec son jeton
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '401':
+          description: Jeton absent ou invalide pour ce projet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/projects/{id}/retry:
+    post:
+      summary: Relance l'évaluation d'un projet en attente
+      description: >-
+        Réévalue le projet existant avec le jeton d'accès. Une évaluation déjà
+        en cours ou un projet déjà décidé provoque un conflit. En cas d'échec
+        du service de scoring, le projet reste en attente.
+      operationId: retryProjectEvaluation
+      security:
+        - projectToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Statut après la tentative
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status, score]
+                properties:
+                  id: { type: string, format: uuid }
+                  status: { type: string, enum: [pending, accepted, rejected] }
+                  score: { type: integer, nullable: true, minimum: 0, maximum: 100 }
+                  scoreSimulated: { type: boolean, description: Vrai si le score est fictif. }
+        '401':
+          description: Jeton absent ou invalide pour ce projet
+        '409':
+          description: Projet déjà décidé ou évaluation en cours
+        '429':
+          description: Trop de tentatives de réévaluation depuis cette adresse
+        '503':
+          description: Réévaluation indisponible en mode démonstration
+  /api/projects/{id}/chat:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: Retrouve le brief et les messages d'un projet accepté
+      security:
+        - projectToken: []
+      responses:
+        '200':
+          description: Brief et messages dans l'ordre chronologique
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [project, messages]
+                properties:
+                  project:
+                    type: object
+                    required:
+                      - market
+                      - productType
+                      - budgetPerKg
+                      - annualVolumeKg
+                      - salesZone
+                      - positioning
+                      - projectStage
+                      - launchTiming
+                      - description
+                    properties:
+                      market: { type: string }
+                      productType: { type: string }
+                      budgetPerKg: { type: number, nullable: true }
+                      annualVolumeKg: { type: number, nullable: true }
+                      salesZone: { type: string }
+                      positioning: { type: string }
+                      projectStage: { type: string }
+                      launchTiming: { type: string }
+                      description: { type: string }
+                  messages:
+                    type: array
+                    items: { $ref: '#/components/schemas/ChatMessage' }
+                  mock: { type: boolean, const: true, description: Présent uniquement en mode simulé }
+                  state: { $ref: '#/components/schemas/MockChatState' }
+        '401': { description: Jeton invalide }
+        '403': { description: Projet non accepté }
+    post:
+      summary: Envoie un message à GivBot pour un projet accepté
+      security:
+        - projectToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [message]
+                  additionalProperties: false
+                  properties:
+                    message: { type: string, minLength: 1, maxLength: 4000 }
+                - type: object
+                  required: [message, trigger]
+                  additionalProperties: false
+                  properties:
+                    message: { type: string, minLength: 1, maxLength: 4000 }
+                    trigger: { const: chat }
+                - type: object
+                  required: [message, trigger, sliders]
+                  additionalProperties: false
+                  properties:
+                    message: { const: '' }
+                    trigger: { const: slider }
+                    sliders: { $ref: '#/components/schemas/MockSliders' }
+      responses:
+        '200':
+          description: Réponse de GivBot
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [answer]
+                    properties:
+                      answer: { type: string }
+                  - $ref: '#/components/schemas/MockChatResponse'
+        '400': { description: Message invalide }
+        '401': { description: Jeton invalide }
+        '403': { description: Projet non accepté }
+        '502': { description: Service IA indisponible ou réponse invalide }
+  /api/projects/{id}/aromas:
+    get:
+      summary: Recherche les arômes du catalogue pour les saveurs choisies
+      description: Bio et sans allergènes ne filtrent pas le catalogue réel. En mode démonstration, les références sont fictives et aucune contrainte n'est vérifiée ni appliquée.
+      security:
+        - projectToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: flavor
+          in: query
+          required: true
+          description: Une à trois familles de saveur.
+          schema: { type: array, minItems: 1, maxItems: 3, items: { type: string, maxLength: 80 } }
+          style: form
+          explode: true
+        - name: constraint
+          in: query
+          description: Filtres vérifiables ou critères qui resteront non vérifiés.
+          schema:
+            type: array
+            maxItems: 6
+            items: { type: string, enum: [Naturel, Vegan, Halal, Casher, Bio, Sans allergènes] }
+          style: form
+          explode: true
+      responses:
+        '200':
+          description: Références trouvées (12 au maximum) et critères non vérifiés
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [aromas, total, unverifiedConstraints]
+                properties:
+                  aromas:
+                    type: array
+                    items: { $ref: '#/components/schemas/CatalogueAroma' }
+                  total: { type: integer, minimum: 0 }
+                  demo: { type: boolean, description: Présent et vrai pour les références fictives de démonstration }
+                  unverifiedConstraints:
+                    type: array
+                    items: { type: string, enum: [Naturel, Vegan, Halal, Casher, Bio, Sans allergènes] }
+        '400': { description: Saveurs ou contraintes invalides }
+        '401': { description: Jeton invalide }
+        '403': { description: Projet non accepté }
+  /api/projects/{id}/order:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: Retrouve le statut de la commande simulée
+      security:
+        - projectToken: []
+      responses:
+        '200':
+          description: Statut de la simulation et des envois
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SimulatedOrderStatus' }
+        '401': { description: Jeton invalide }
+        '403': { description: Projet non accepté }
+    post:
+      summary: Enregistre une simulation ou retente les e-mails non confirmés
+      description: Une seule simulation par projet ; aucune commande commerciale ni aucun paiement.
+      security:
+        - projectToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [quantityKg, confirmed]
+              properties:
+                quantityKg: { type: number, exclusiveMinimum: 0, maximum: 1000000000 }
+                confirmed: { const: true }
+                manualSelection:
+                  type: object
+                  description: Brouillon facultatif enregistré uniquement lors de la première validation et inclus dans le récapitulatif.
+                  required: [flavors, constraints, note]
+                  properties:
+                    flavors:
+                      type: array
+                      maxItems: 3
+                      uniqueItems: true
+                      items: { type: string, minLength: 1, maxLength: 80 }
+                    constraints:
+                      type: array
+                      maxItems: 6
+                      uniqueItems: true
+                      items: { type: string, enum: [Naturel, Vegan, Halal, Casher, Bio, Sans allergènes] }
+                    note: { type: string, maxLength: 1000 }
+      responses:
+        '200':
+          description: Les deux e-mails ont été acceptés par le prestataire
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SimulatedOrderStatus' }
+        '202':
+          description: Simulation enregistrée mais au moins un e-mail non confirmé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SimulatedOrderStatus' }
+        '400': { description: Quantité ou confirmation invalide, ou conversation trop longue }
+        '401': { description: Jeton invalide }
+        '403': { description: Projet non accepté }
+        '409': { description: Validation concurrente ou quantité différente de la simulation existante }
+        '429': { description: Trop de tentatives pour ce projet }
+        '503': { description: Service e-mail non configuré }
+components:
+  securitySchemes:
+    projectToken:
+      type: http
+      scheme: bearer
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: givbot_session
+  schemas:
+    SimulatedOrderStatus:
+      type: object
+      required: [exists, quantityKg, customerSent, teamSent, retryAllowed]
+      properties:
+        exists: { type: boolean }
+        quantityKg: { type: [number, 'null'] }
+        customerSent: { type: boolean, description: Accepté par le prestataire, sans garantie de distribution }
+        teamSent: { type: boolean, description: Accepté par le prestataire, sans garantie de distribution }
+        retryAllowed: { type: boolean }
+    MockSliders:
+      type: object
+      required: [sucre, acidite, floral]
+      properties:
+        sucre: { type: integer, minimum: 0, maximum: 100 }
+        acidite: { type: integer, minimum: 0, maximum: 100 }
+        floral: { type: integer, minimum: 0, maximum: 100 }
+    MockChatState:
+      type: object
+      required: [application, saveur, emotion, cible, contraintes, ph, sliders, reference]
+      properties:
+        application: { type: [string, 'null'] }
+        saveur: { type: [string, 'null'] }
+        emotion: { type: [string, 'null'] }
+        cible: { type: [string, 'null'] }
+        contraintes: { type: array, items: { type: string } }
+        ph: { type: [number, 'null'] }
+        sliders: { $ref: '#/components/schemas/MockSliders' }
+        reference: { type: [string, 'null'] }
+    MockChatResponse:
+      type: object
+      required: [reply, patch, references, events, next_question, lead_score]
+      properties:
+        reply: { type: string }
+        patch:
+          type: object
+          description: Champs modifiés de MockChatState ; sliders est remplacé en entier.
+        references:
+          type: array
+          description: Toujours vide dans le mock actuel.
+          items:
+            type: object
+            required: [id, nom, match, raison]
+            properties:
+              id: { type: string }
+              nom: { type: string }
+              match: { type: number }
+              raison: { type: string }
+        events:
+          type: array
+          description: Toujours vide dans le mock actuel.
+          items:
+            type: object
+            required: [bot, text]
+            properties:
+              bot: { type: string, enum: [scan, doser, quality] }
+              text: { type: string }
+        next_question: { type: [string, 'null'] }
+        lead_score:
+          type: object
+          required: [value, tier, raison]
+          properties:
+            value: { type: [number, 'null'] }
+            tier: { type: [string, 'null'] }
+            raison: { type: string }
+    ChatMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role: { type: string, enum: [user, assistant] }
+        content: { type: string }
+    CatalogueAroma:
+      type: object
+      required: [ref, nom, famille, role, naturel, vegan, halal, casher, dosageBoissonLactee]
+      properties:
+        ref: { type: string }
+        nom: { type: string }
+        famille: { type: string }
+        role: { type: string }
+        naturel: { type: boolean, nullable: true }
+        vegan: { type: boolean, nullable: true }
+        halal: { type: boolean, nullable: true }
+        casher: { type: boolean, nullable: true }
+        dosageBoissonLactee: { type: number, nullable: true }
+    CreateProjectRequest:
+      type: object
+      required:
+        - fullName
+        - company
+        - role
+        - email
+        - salesZone
+        - market
+        - productType
+        - budgetPerKg
+        - annualVolumeKg
+        - positioning
+        - projectStage
+        - launchTiming
+        - workedWithGivaudan
+      properties:
+        fullName: { type: string, maxLength: 200 }
+        company: { type: string, maxLength: 200 }
+        role:
+          type: string
+          enum: [rd, marketing, purchasing, management, other]
+        email: { type: string, format: email, maxLength: 254 }
+        salesZone:
+          type: string
+          enum: [france, europe, north-america, asia, other]
+        market:
+          type: string
+          enum: [agro, perfume, beauty, home, other]
+        productType: { type: string, minLength: 1, maxLength: 200 }
+        budgetPerKg:
+          type: number
+          nullable: true
+          exclusiveMinimum: 0
+          maximum: 1000000
+          description: Budget €/kg d’arôme ; null si non défini.
+        annualVolumeKg:
+          type: number
+          nullable: true
+          exclusiveMinimum: 0
+          maximum: 1000000000
+          description: Volume annuel acheté en kg d’arôme ; null si non défini.
+        positioning:
+          type: string
+          enum: [entry, mid, premium]
+        projectStage:
+          type: string
+          enum: [idea, research-development, testing, validation, industrialisation, unknown]
+        launchTiming:
+          type: string
+          enum: [under-3-months, 3-6-months, 6-12-months, over-12-months, unknown]
+        workedWithGivaudan: { type: boolean }
+      description: Le résumé transmis au scoring est généré par l'API depuis les réponses structurées.
+    CreatedProject:
+      type: object
+      required: [id, status, score, accessToken]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/ProjectStatus' }
+        score: { type: integer, nullable: true, minimum: 0, maximum: 100 }
+        scoreSimulated: { type: boolean, description: Vrai si le score est fictif. }
+        accessToken:
+          type: string
+          description: Secret à conserver côté client ; il n'est jamais renvoyé.
+    Project:
+      type: object
+      required: [id, status, score, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/ProjectStatus' }
+        score: { type: integer, nullable: true, minimum: 0, maximum: 100 }
+        scoreSimulated: { type: boolean, description: Vrai si le score est fictif. }
+        createdAt: { type: string, format: date-time }
+    ProjectStatus:
+      type: string
+      enum: [pending, accepted, rejected]
+    CreateUserRequest:
+      type: object
+      required: [fullName, email, company, sector, role, password]
+      properties:
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Les espaces en début et fin sont retirés.
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Normalisé en minuscules après suppression des espaces autour.
+        company:
+          type: string
+          minLength: 1
+          maxLength: 200
+        sector:
+          type: string
+          enum: [flavors, fragrance]
+        role:
+          type: string
+          enum: [rd, marketing, purchasing, management, other]
+        password:
+          type: string
+          minLength: 8
+          maxLength: 256
+          format: password
+    User:
+      type: object
+      required: [id, fullName, email, company, sector, role, createdAt]
+      properties:
+        id:
+          type: integer
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
+        company:
+          type: string
+        sector:
+          type: string
+        role:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    Health:
+      type: object
+      required:
+        - status
+        - db
+      properties:
+        status:
+          type: string
+          const: ok
+        db:
+          type: string
+          description: Version renvoyée par PostgreSQL.
+    CreateQuestionRequest:
+      type: object
+      required:
+        - question
+      properties:
+        question:
+          type: string
+          minLength: 1
+          description: Question de l'utilisateur.
+    Question:
+      type: object
+      required:
+        - id
+        - question
+        - answer
+        - created_at
+      properties:
+        id:
+          type: integer
+        question:
+          type: string
+        answer:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string

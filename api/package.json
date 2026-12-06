@@ -5,15 +5,20 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
+    "migrate": "node dist/migrate.js",
+    "import:catalogue": "node dist/importCatalogue.js",
     "start": "node dist/index.js"
   },
   "dependencies": {
+    "csv-parse": "^7.0.3",
     "express": "^5.3.0",
+    "nodemailer": "^10.6.2",
     "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^24.19.2",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3"

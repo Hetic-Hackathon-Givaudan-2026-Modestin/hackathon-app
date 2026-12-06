@@ -1,0 +1,2 @@
+ALTER TABLE projects
+  ADD COLUMN IF NOT EXISTS score_simulated BOOLEAN NOT NULL DEFAULT false;

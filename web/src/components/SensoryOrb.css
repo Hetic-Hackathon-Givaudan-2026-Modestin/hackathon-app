@@ -1,0 +1,132 @@
+.orb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.orb__halo {
+  position: absolute;
+  width: var(--orb-halo-size);
+  aspect-ratio: 1;
+  max-height: 95%;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--orb-mid), transparent 68%);
+  opacity: 0.45;
+  filter: blur(14px);
+  transition: background 0.9s, width 0.9s;
+  animation: orb-halo 4s ease-in-out infinite;
+}
+
+.orb__core {
+  position: relative;
+  overflow: hidden;
+  height: var(--orb-core-size);
+  aspect-ratio: 1;
+  border-radius: 45% 55% 60% 40% / 55% 45% 55% 45%;
+  background: radial-gradient(circle at 35% 32%, var(--orb-light), var(--orb-mid) 58%, var(--orb-dark));
+  box-shadow: 0 0 2.5rem color-mix(in srgb, var(--orb-mid) 55%, transparent);
+  transition: height 0.9s, box-shadow 0.9s;
+  animation: orb-morph 7s ease-in-out infinite, orb-float 5s ease-in-out infinite;
+}
+
+.orb--active .orb__core {
+  animation: orb-morph 1.6s ease-in-out infinite, orb-float 1.2s ease-in-out infinite;
+}
+
+.orb__shine {
+  position: absolute;
+  top: 12%;
+  left: 18%;
+  width: 34%;
+  height: 20%;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 55%);
+  filter: blur(3px);
+  transform: rotate(-25deg);
+}
+
+.orb__bubble {
+  position: absolute;
+  bottom: -10%;
+  left: var(--x);
+  width: 0.5rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 55%);
+  animation: orb-rise var(--d) linear infinite;
+  animation-delay: var(--delay);
+}
+
+.orb__petals {
+  position: absolute;
+  width: var(--orb-petals-size);
+  aspect-ratio: 1;
+  max-height: 100%;
+  opacity: var(--orb-petals);
+  animation: orb-spin 18s linear infinite;
+  transition: opacity 0.9s;
+}
+
+.orb__petals span {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 14%;
+  height: 34%;
+  margin: -34% 0 0 -7%;
+  border-radius: 50% 50% 50% 50% / 70% 70% 30% 30%;
+  background: linear-gradient(var(--orb-mid), transparent);
+  opacity: 0.45;
+  transform: rotate(calc(var(--i) * 45deg)) translateY(-8%);
+  transform-origin: 50% 100%;
+}
+
+.orb__label {
+  position: absolute;
+  bottom: 0.2rem;
+  margin: 0;
+  padding: 0.15rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid #e7dde0;
+  background: #fff;
+  color: #2b2226;
+  font-weight: 600;
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+@keyframes orb-morph {
+  50% { border-radius: 58% 42% 45% 55% / 45% 58% 42% 55%; }
+}
+
+@keyframes orb-float {
+  50% { transform: translateY(-6px) scale(1.03); }
+}
+
+@keyframes orb-halo {
+  50% { opacity: 0.7; transform: scale(1.08); }
+}
+
+@keyframes orb-rise {
+  from { transform: translateY(0) scale(0.6); opacity: 0.9; }
+  to { transform: translateY(-260%) scale(1.1); opacity: 0; }
+}
+
+@keyframes orb-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb__halo,
+  .orb__core,
+  .orb--active .orb__core,
+  .orb__bubble,
+  .orb__petals {
+    animation: none;
+  }
+}

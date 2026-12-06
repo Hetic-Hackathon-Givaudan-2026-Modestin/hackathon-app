@@ -7,13 +7,23 @@ services:
     build:
       context: .
       dockerfile: .devcontainer/Dockerfile
-    command: sleep infinity
+    working_dir: /workspace
+    command: >-
+      sh -c "npm ci &&
+      npm run build -w api &&
+      npm run dev"
     volumes:
       - .:/workspace:cached
-    depends_on:
-      db:
-        condition: service_healthy
+    ports:
+      - "3000:3000"
+      - "5173:5173"
+    environment:
+      DATABASE_TARGET: supabase
+      CHAT_PROVIDER: mock
+      SCORING_PROVIDER: mock
+      NODE_EXTRA_CA_CERTS: /workspace/api/supabase-ca.crt
 
+  # Base isolée pour les tests uniquement.
   db:
     image: postgres:17
     environment:
@@ -26,32 +36,7 @@ services:
       # Schéma et données de test, joués au premier démarrage
       - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U app -d app']
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
       interval: 5s
       timeout: 3s
       retries: 10
-
-  # Le modèle de langage, local. API compatible OpenAI sur http://ollama:11434/v1
-  ollama:
-    image: ollama/ollama:latest
-    volumes:
-      - ollama:/root/.ollama
-    healthcheck:
-      test: ['CMD', 'ollama', 'list']
-      interval: 5s
-      timeout: 3s
-      retries: 10
-
-  # Télécharge le modèle une fois (conservé dans le volume), puis s'arrête
-  ollama-pull:
-    image: ollama/ollama:latest
-    entrypoint: ['ollama', 'pull', 'llama3.2:3b']
-    environment:
-      OLLAMA_HOST: http://ollama:11434
-    depends_on:
-      ollama:
-        condition: service_healthy
-    restart: 'no'
-
-volumes:
-  ollama:

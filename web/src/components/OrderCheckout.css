@@ -1,0 +1,78 @@
+.order {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  overflow: auto;
+  padding: 1.5rem;
+  background: #faf6f2;
+  color: #2b2226;
+}
+
+.order__card {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 38rem);
+  margin: auto;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  border-radius: 18px;
+  border: 1px solid #e7dde0;
+  background: #fff;
+  box-shadow: 0 12px 40px rgb(43 34 38 / 8%);
+}
+
+.order__card { color: #2b2226; }
+.order__card h1 { margin-top: 0; color: #8a1538; font-family: Georgia, 'Times New Roman', serif; font-weight: 400; }
+.order__card h1:focus { outline: none; }
+.order__card p { line-height: 1.5; }
+.order__eyebrow { color: #8a1538; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+.order__form { display: grid; gap: 0.75rem; margin-bottom: 1rem; }
+.order__form p { margin: 0; }
+.order--complete { align-items: center; justify-content: center; overflow: hidden; background: #25171d; color: #fff7ee; }
+.order__wash { position: absolute; z-index: 0; inset: 0; background: radial-gradient(circle at 50% 45%, #a82d4c, #8a1538 62%, #64112e); transform-origin: bottom left; animation: order-wash 1.4s ease-out both; }
+.order--complete .journey-scene { position: absolute; z-index: 1; bottom: -5%; left: 50%; width: min(96vw, 1000px); max-height: 70vh; opacity: .48; transform: translateX(-50%); }
+.order__plane { position: absolute; z-index: 3; left: 2%; bottom: 1%; width: clamp(75px, 12vw, 160px); pointer-events: none; animation: order-flight 2s cubic-bezier(.3,.1,.4,1) both; }
+.order__complete-content { position: relative; z-index: 2; width: min(100%, 54rem); margin: auto; padding: 2rem 1rem; text-align: center; animation: order-content-in .8s 1s ease both; }
+.order__complete-content .order__eyebrow { color: #f1ce98; }
+.order__complete-content h1 { max-width: 13ch; margin: .6rem auto; font-family: Georgia, serif; font-size: clamp(2.4rem, 7vw, 5.5rem); font-weight: 400; line-height: 1.02; text-wrap: balance; }
+.order__complete-content h1:focus { outline: none; }
+.order__complete-summary { margin: 1rem 0 1.5rem; color: #ffe3c8; font-size: clamp(1rem, 2vw, 1.3rem); }
+.order__complete-summary span { padding: 0 .35rem; color: #f1ce98; }
+.order__receipts { display: flex; justify-content: center; gap: clamp(1rem, 4vw, 3rem); margin: 0 auto 1.2rem; }
+.order__receipts p { display: flex; align-items: center; gap: .45rem; margin: 0; color: #f8e9df; font-size: .9rem; }
+.order__receipts p > span { display: grid; width: 1.3rem; height: 1.3rem; place-items: center; border: 1px solid currentColor; border-radius: 50%; font-size: .75rem; }
+.order__receipts .is-sent > span { color: #f4d197; }
+.order__receipts .is-pending > span { color: #ffc0a6; }
+.order__receipts strong { color: #f1ce98; font-size: .78rem; font-weight: 500; }
+.order__delivery-note { margin: .5rem 0; color: rgb(255 242 232 / 75%); font-size: .76rem; }
+.order__alert { margin: .75rem 0; color: #ffe2c9; }
+.order__retry { margin: .65rem 0; }
+.order--complete .ui-button--primary { margin-top: .55rem; border-color: #f2cf9a; background: #f2cf9a; color: #57112a; }
+.order--complete .ui-button--primary:hover { background: #ffe2b7; }
+.order--complete .ui-button--ghost { color: #ffe7d7; border-color: rgb(255 231 215 / 35%); }
+.order__fine-print { max-width: 42rem; margin: 1.25rem auto 0; color: rgb(255 242 232 / 65%); font-size: .72rem; line-height: 1.45; }
+
+@keyframes order-wash {
+  from { clip-path: circle(0 at 0 100%); }
+  to { clip-path: circle(150% at 0 100%); }
+}
+@keyframes order-flight {
+  0% { transform: translate(0, 0) rotate(-8deg) scale(.7); opacity: 1; }
+  80% { opacity: 1; }
+  100% { transform: translate(85vw, -90vh) rotate(-20deg) scale(1.2); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .order__wash { animation: none; }
+  .order__plane { display: none; }
+  .order__complete-content { animation: none; }
+}
+
+@media (max-width: 600px) {
+  .order--complete { padding: 1rem; }
+  .order--complete .journey-scene { bottom: 2%; width: 130vw; max-height: 46vh; opacity: .34; }
+  .order__complete-content { padding: 1rem 0; }
+  .order__receipts { flex-direction: column; align-items: center; gap: .65rem; }
+}
+
+@keyframes order-content-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
