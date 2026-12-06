@@ -17,7 +17,8 @@ prise en main. Je ne connaissais pas Render ; le choisir permettait aussi
 d'apprendre un nouvel outil sans changer toute la stack. J'avais envisagé
 Firebase Hosting pour le front, que je connaissais également. Pour l'API,
 Cloud Functions impose le plan Blaze : avec la contrainte de 0 €, je ne
-voulais pas dépendre d'un compte à facturation à l'usage.
+voulais pas dépendre d'un compte nécessitant une carte de paiement, qui
+n'était pas autorisée pour le projet.
 
 ## Critères et options
 
@@ -35,8 +36,9 @@ après le choix, pas avant.
 
 Notes de 1 à 3 : elles reflètent notre appréciation pour cette démonstration,
 pas un benchmark. Firebase propose des quotas gratuits sur Blaze, mais ce
-plan reste à facturation à l'usage ; cette option ne satisfaisait pas notre
-prudence budgétaire. Les offres ont été vérifiées le **6 décembre 2026** :
+plan reste à facturation à l'usage et demande un compte de facturation, ce
+qui ne convenait pas à notre contrainte. J'ai retenu les offres gratuites
+pour ce prototype. Les offres ont été vérifiées le **6 décembre 2026** :
 [Render gratuit](https://render.com/docs/free),
 [Cloud Functions et plan Blaze](https://firebase.google.com/docs/functions/get-started)
 et [tarifs Supabase](https://supabase.com/pricing). Elles peuvent changer.
@@ -84,7 +86,7 @@ conteneurisée.
 ## Conséquences
 
 Render gratuit peut mettre l'API en veille après 15 minutes et son réveil
-peut prendre environ une minute. Supabase gratuit peut être mis en pause
+peut prendre environ une minute selon la documentation consultée. Supabase gratuit peut être mis en pause
 après une semaine d'inactivité. Il faut donc surveiller les quotas et la
 disponibilité jusqu'au 31 décembre ; une URL HTTPS n'est pas une garantie
 de disponibilité. Les données durables restent en base, pas sur le système

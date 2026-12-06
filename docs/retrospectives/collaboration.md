@@ -1,6 +1,6 @@
 # Rétrospective — Collaboration
 
-**Auteur :** tech lead de l'équipe.
+**Auteur :** Modestin HOUNGA.
 **Période :** les deux semaines du hackathon.
 
 ## Avec l'équipe data
@@ -12,10 +12,10 @@ j'ai utilisé mes propres crédits Claude pour simuler une partie de ce que
 devait fournir la data. C'était un moyen de ne pas bloquer la présentation,
 pas une validation du travail data.
 
-Avec le recul, j'aurais dû chercher plus tôt à comprendre ce qui les
-empêchait d'avancer, plutôt que de m'arrêter à mon impression. Ils avaient
-eux aussi leurs contraintes et leurs enjeux. En deuxième semaine, la
-collaboration s'est améliorée avec l'implication d'un membre de l'équipe.
+Avec le recul, j'aurais dû chercher plus tôt à comprendre leurs contraintes,
+plutôt que de m'arrêter à mon impression. Ils avaient eux aussi leurs enjeux
+personnels et professionnels. En deuxième semaine, la collaboration s'est
+améliorée avec l'implication d'un membre de l'équipe.
 Je me suis surtout occupé de l'intégration et de la communication entre
 notre application et leur service.
 
@@ -43,13 +43,18 @@ fonctionnalité, j'en regardais la faisabilité technique et je la réalisais.
 J'avais pourtant repéré des manques dans le projet. Je ne les ai pas assez
 portés, en me disant que le Product avait une meilleure vision que moi.
 Les remarques du jury m'ont montré que j'aurais dû participer davantage aux
-arbitrages, pas seulement à leur réalisation.
+arbitrages, pas seulement à leur réalisation. Jusqu'à présent, je m'en veux
+de ne pas avoir davantage insisté. Après la présentation, je ne me suis pas
+dit « je vous l'avais dit » ; je me suis plutôt demandé pourquoi je n'avais
+pas défendu les points que j'avais repérés.
 
 ## La prochaine fois
 
 1. Dès le début, prendre un temps avec la data pour identifier ses blocages
-   et convenir d'un point d'avancement régulier.
+   et convenir d'un point régulier. Avec le Product, réduire les fonctionnalités
+   non essentielles si cela permet de débloquer le travail data.
 2. Avant chaque changement important de parcours, faire préciser la priorité,
-   l'impact et l'échéance dans GitHub Projects.
+   l'impact et l'échéance dans GitHub Projects, et demander au Product de
+   consulter l'avancement avant de changer le parcours.
 3. En revue de parcours, signaler explicitement les manques que je vois,
    même lorsqu'ils ne relèvent pas seulement de la technique.
